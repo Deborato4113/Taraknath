@@ -19,11 +19,24 @@ router.post("/", async (req, res) => {
   try {
     const { userId, projectRef, message, items } = req.body;
 
-    if (!userId || !Array.isArray(items) || items.length === 0) {
+    if (!userId) {
+      return res.status(400).json({ error: "userId is required" });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: "At least one item is required" });
     }
-    if (items.some((i) => !i.productId || !i.quantity || i.quantity < 1)) {
-      return res.status(400).json({ error: "Each item needs a product and a quantity of at least 1" });
+    // Number.isInteger(Number(x)) rather than a bare truthy + range check —
+    // the old check (`!i.quantity || i.quantity < 1`) let a non-numeric
+    // string like "abc" slip through, since "abc" < 1 is false (NaN
+    // comparison), and it would get silently stored as NaN downstream.
+    // This also rejects fractional quantities (e.g. 1.5), which don't make
+    // sense for physical industrial parts.
+    const invalidItem = items.find((i) => {
+      const qty = Number(i.quantity);
+      return !i.productId || !Number.isInteger(qty) || qty < 1;
+    });
+    if (invalidItem) {
+      return res.status(400).json({ error: "Each item needs a product and a whole-number quantity of at least 1" });
     }
 
     const quoteRequest = await prisma.quoteRequest.create({
