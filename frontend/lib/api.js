@@ -17,7 +17,15 @@ export function adaptProduct(p) {
     image: urls[0] ?? null,
     images: urls,
     price: p.price,
+    // Optional "original" price for the strikethrough + % off display.
+    mrp: p.mrp ?? null,
     isBuyable: p.isBuyable,
+    // Stock count for the "Only N left" / "Out of stock" badges, and review
+    // summary for the star pill on cards. ratingAvg/ratingCount come from
+    // the backend's attachRatings() helper.
+    stock: typeof p.stock === "number" ? p.stock : null,
+    ratingAvg: p.ratingAvg ?? null,
+    ratingCount: p.ratingCount ?? 0,
     // Only present when the caller included category (e.g. the related-
     // products endpoint) — used to build a correct /products/<slug>/... link
     // for recommendations that can span more than one category (cart page).

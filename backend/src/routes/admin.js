@@ -51,6 +51,13 @@ router.get("/stats", async (req, res) => {
 // PRODUCTS (admin sees unpublished ones too)
 // ─────────────────────────────────────────────
 
+// An MRP below the selling price would show a nonsensical "negative
+// discount", so reject it at save time. Blank values mean "not set".
+function mrpBelowPrice(price, mrp) {
+  if (price === "" || price == null || mrp === "" || mrp == null) return false;
+  return Number(mrp) < Number(price);
+}
+
 // GET /api/admin/products
 router.get("/products", async (req, res) => {
   try {
@@ -87,18 +94,22 @@ router.post("/products", async (req, res) => {
   try {
     const {
       sku, name, slug, tag, description,
-      price, isBuyable, stock, isPublished,
+      price, mrp, isBuyable, stock, isPublished,
       categoryId, images,
     } = req.body;
 
     if (!sku || !name || !slug || !description || !categoryId) {
       return res.status(400).json({ error: "sku, name, slug, description and categoryId are required" });
     }
+    if (mrpBelowPrice(price, mrp)) {
+      return res.status(400).json({ error: "MRP can't be lower than the selling price" });
+    }
 
     const product = await prisma.product.create({
       data: {
         sku, name, slug, tag, description,
         price: price === "" || price == null ? null : price,
+        mrp: mrp === "" || mrp == null ? null : mrp,
         isBuyable: !!isBuyable,
         stock: Number(stock) || 0,
         isPublished: isPublished !== false,
@@ -127,9 +138,13 @@ router.put("/products/:id", async (req, res) => {
   try {
     const {
       sku, name, slug, tag, description,
-      price, isBuyable, stock, isPublished,
+      price, mrp, isBuyable, stock, isPublished,
       categoryId, images,
     } = req.body;
+
+    if (mrpBelowPrice(price, mrp)) {
+      return res.status(400).json({ error: "MRP can't be lower than the selling price" });
+    }
 
     // Replace the image set wholesale rather than diffing — simplest
     // correct behaviour for an admin form that submits the full list
@@ -139,6 +154,7 @@ router.put("/products/:id", async (req, res) => {
       data: {
         sku, name, slug, tag, description,
         price: price === "" || price == null ? null : price,
+        mrp: mrp === "" || mrp == null ? null : mrp,
         isBuyable: !!isBuyable,
         stock: Number(stock) || 0,
         isPublished: isPublished !== false,

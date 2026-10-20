@@ -9,6 +9,10 @@ export default async function sitemap() {
     { url: `${SITE_URL}/`, changeFrequency: "weekly", priority: 1 },
     { url: `${SITE_URL}/products`, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE_URL}/contact`, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${SITE_URL}/shipping-policy`, changeFrequency: "yearly", priority: 0.2 },
+    { url: `${SITE_URL}/returns-policy`, changeFrequency: "yearly", priority: 0.2 },
+    { url: `${SITE_URL}/privacy-policy`, changeFrequency: "yearly", priority: 0.2 },
+    { url: `${SITE_URL}/terms`, changeFrequency: "yearly", priority: 0.2 },
   ];
 
   // Category pages — same fixed list the rest of the site uses.

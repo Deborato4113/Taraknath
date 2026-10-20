@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, ChevronLeft, ChevronRight, ShoppingCart } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ShoppingCart, Minus, Plus } from "lucide-react";
 import { useCart } from "./CartContext";
 import { useSession } from "next-auth/react";
 import { useRouter, usePathname } from "next/navigation";
@@ -13,21 +13,36 @@ import PincodeDeliveryEstimate from "./PincodeDeliveryEstimate";
 import RelatedProducts from "./RelatedProducts";
 import ReviewsSection from "./ReviewsSection";
 import StarRating from "./StarRating";
+import PriceTag, { discountPercent } from "./PriceTag";
+import StockBadge from "./StockBadge";
+import { useToast } from "./ToastContext";
 
 export default function ProductDetailPage({ item, category, categoryName, prevSlug, nextSlug, relatedItems }) {
   const thumbs = item.images?.length ? item.images : item.image ? [item.image] : [];
   const [activeThumb, setActiveThumb] = useState(0);
   const [showZoom, setShowZoom] = useState(false);
   const [position, setPosition] = useState({ x: 50, y: 50 });
-  const { addToCart } = useCart();
+  const { cart, addToCart, updateQuantity, removeItem } = useCart();
+  const toast = useToast();
   const { status } = useSession();
   const router = useRouter();
   const pathname = usePathname();
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
-  const [addedOnce, setAddedOnce] = useState(false);
+  const [updatingQty, setUpdatingQty] = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
   const [ratingSummary, setRatingSummary] = useState(null); // { average, count }
+
+  // The cart line for THIS product, if it's already in the cart. Derived from
+  // the shared cart state (not a local flag) so the quantity stepper also
+  // shows up after a page reload, and stays in sync with the cart page.
+  const cartLine = cart.items.find((l) => l.product.id === item.id);
+
+  // Stock is null when unknown (e.g. older cached data) — only treat the
+  // product as unavailable when we positively know it's at zero.
+  const hasStockInfo = typeof item.stock === "number";
+  const outOfStock = hasStockInfo && item.stock < 1;
+  const atMaxQty = hasStockInfo && cartLine && cartLine.quantity >= item.stock;
 
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -60,9 +75,23 @@ export default function ProductDetailPage({ item, category, categoryName, prevSl
     setAdding(false);
     if (res.ok) {
       setAdded(true);
-      setAddedOnce(true);
       setTimeout(() => setAdded(false), 2000);
+      toast.success("Added to cart", { action: { label: "View cart", href: "/cart" } });
+    } else {
+      toast.error(res.error || "Couldn't add this to your cart. Please try again.");
     }
+  }
+
+  // Stepper handler. Going below 1 removes the item from the cart (like
+  // Amazon/Flipkart), which swaps the stepper back to "Add to Cart".
+  async function changeQty(delta) {
+    if (!cartLine || updatingQty) return;
+    setUpdatingQty(true);
+    const next = cartLine.quantity + delta;
+    const res = next < 1 ? await removeItem(cartLine.id) : await updateQuantity(cartLine.id, next);
+    setUpdatingQty(false);
+    if (!res.ok) toast.error(res.error || "Couldn't update your cart. Please try again.");
+    else if (next < 1) toast.info("Removed from cart");
   }
 
   const handleMouseMove = (e) => {
@@ -242,11 +271,17 @@ export default function ProductDetailPage({ item, category, categoryName, prevSl
             <p className="text-gray-600 text-sm leading-relaxed mb-5">{item.desc}</p>
 
             {item.isBuyable && (
-              <div className="flex items-baseline gap-2 mb-5">
-                <span className="text-2xl font-bold text-gray-900 heading-font">
-                  ₹{Number(item.price).toLocaleString("en-IN")}
-                </span>
-                <span className="text-xs text-gray-400 mono uppercase">Inclusive of taxes</span>
+              <div className="mb-5">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <PriceTag price={item.price} mrp={item.mrp} size="lg" />
+                  <span className="text-xs text-gray-400 mono uppercase">Inclusive of taxes</span>
+                </div>
+                {discountPercent(item.price, item.mrp) > 0 && (
+                  <p className="text-sm text-green-700 font-semibold mt-1">
+                    You save ₹{(Number(item.mrp) - Number(item.price)).toLocaleString("en-IN")}
+                  </p>
+                )}
+                <StockBadge stock={item.stock} isBuyable={item.isBuyable} showInStock className="mt-2" />
               </div>
             )}
 
@@ -270,16 +305,52 @@ export default function ProductDetailPage({ item, category, categoryName, prevSl
 
             {item.isBuyable && (
               <div className="flex flex-wrap items-center gap-3 mb-3">
-                <button
-                  onClick={handleAddToCart}
-                  disabled={adding}
-                  className="inline-flex items-center justify-center gap-2 bg-blue-800 hover:bg-blue-900 disabled:opacity-60 transition-colors text-white text-xs font-semibold tracking-widest uppercase px-7 py-4"
-                >
-                  <ShoppingCart size={15} />
-                  {added ? "Added to Cart ✓" : adding ? "Adding..." : "Add to Cart"}
-                </button>
+                {outOfStock ? (
+                  <button
+                    disabled
+                    className="inline-flex items-center justify-center gap-2 bg-gray-200 text-gray-500 cursor-not-allowed text-xs font-semibold tracking-widest uppercase px-7 py-4"
+                  >
+                    Out of Stock
+                  </button>
+                ) : cartLine && !added ? (
+                  <div className="inline-flex items-stretch border border-blue-800">
+                    <button
+                      onClick={() => changeQty(-1)}
+                      disabled={updatingQty}
+                      className="w-12 flex items-center justify-center text-blue-800 hover:bg-blue-50 disabled:opacity-50 transition-colors"
+                      aria-label={cartLine.quantity === 1 ? "Remove from cart" : "Decrease quantity"}
+                    >
+                      <Minus size={16} />
+                    </button>
+                    <span className="min-w-[3.5rem] px-3 flex flex-col items-center justify-center border-x border-blue-800 leading-tight">
+                      <span className="text-base font-bold text-gray-900">{cartLine.quantity}</span>
+                      <span className="text-[9px] tracking-widest uppercase text-gray-400">in cart</span>
+                    </span>
+                    <button
+                      onClick={() => changeQty(1)}
+                      disabled={updatingQty || atMaxQty}
+                      title={atMaxQty ? "That's all we have in stock" : undefined}
+                      className="w-12 flex items-center justify-center text-blue-800 hover:bg-blue-50 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
+                      aria-label="Increase quantity"
+                    >
+                      <Plus size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    // During the 2s "Added to Cart ✓" confirmation, clicks are ignored
+                    // (the stepper takes over right after) but the button keeps full
+                    // colour instead of looking disabled.
+                    onClick={added ? undefined : handleAddToCart}
+                    disabled={adding}
+                    className="inline-flex items-center justify-center gap-2 bg-blue-800 hover:bg-blue-900 disabled:opacity-60 transition-colors text-white text-xs font-semibold tracking-widest uppercase px-7 py-4"
+                  >
+                    <ShoppingCart size={15} />
+                    {added ? "Added to Cart ✓" : adding ? "Adding..." : "Add to Cart"}
+                  </button>
+                )}
 
-                {addedOnce && (
+                {cartLine && (
                   <Link
                     href="/cart"
                     className="inline-flex items-center justify-center gap-2 text-xs font-semibold tracking-widest uppercase text-blue-800 border border-blue-800 hover:bg-blue-800 hover:text-white transition-colors px-7 py-4"

@@ -7,6 +7,7 @@ import Image from "next/image";
 import { Menu, X, User, ShoppingCart, ShieldCheck, ChevronDown, ListOrdered, MapPin, Heart } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import { useCart } from "./CartContext";
+import SearchBar from "./SearchBar";
 
 const NAV_LINKS = [
   { label: "Home", target: "home" },
@@ -24,7 +25,7 @@ export default function Header() {
   const router = useRouter();
   const isHome = pathname === "/";
   const { data: session, status } = useSession();
-  const { itemCount } = useCart();
+  const { itemCount, openDrawer } = useCart();
   const accountMenuRef = useRef(null);
 
   useEffect(() => {
@@ -129,15 +130,22 @@ export default function Header() {
             />
           </Link>
 
-          {/* Cart */}
-          <Link href="/cart" className="relative text-gray-600 hover:text-red-600 transition-colors">
+          {/* Search — opens a suggestions panel under the header */}
+          <SearchBar />
+
+          {/* Cart — opens the slide-out mini-cart (it has View Cart / Checkout buttons) */}
+          <button
+            onClick={openDrawer}
+            aria-label={`Open cart${itemCount > 0 ? `, ${itemCount} item${itemCount === 1 ? "" : "s"}` : ""}`}
+            className="relative text-gray-600 hover:text-red-600 transition-colors"
+          >
             <ShoppingCart size={19} />
             {itemCount > 0 && (
               <span className="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
                 {itemCount > 9 ? "9+" : itemCount}
               </span>
             )}
-          </Link>
+          </button>
 
           {/* Admin — only rendered for role === "ADMIN", never for regular customers */}
           {session?.user?.role === "ADMIN" && (
@@ -210,14 +218,13 @@ export default function Header() {
           )}
         </nav>
 
-        {/* Mobile toggle */}
-        <button
-          className="lg:hidden text-gray-700"
-          onClick={() => setMenuOpen(!menuOpen)}
-          aria-label="Toggle menu"
-        >
-          {menuOpen ? <X size={24} /> : <Menu size={24} />}
-        </button>
+        {/* Mobile: search + menu toggle */}
+        <div className="lg:hidden flex items-center gap-5 text-gray-700">
+          <SearchBar />
+          <button onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle menu">
+            {menuOpen ? <X size={24} /> : <Menu size={24} />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile menu */}

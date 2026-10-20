@@ -10,6 +10,7 @@ const emptyProduct = {
   tag: "",
   description: "",
   price: "",
+  mrp: "",
   isBuyable: false,
   stock: 0,
   isPublished: true,
@@ -28,6 +29,7 @@ export default function ProductForm({ initialProduct }) {
       ? {
           ...initialProduct,
           price: initialProduct.price ?? "",
+          mrp: initialProduct.mrp ?? "",
           images: initialProduct.images?.length ? initialProduct.images.map((i) => ({ url: i.url })) : [{ url: "" }],
         }
       : emptyProduct
@@ -90,6 +92,7 @@ export default function ProductForm({ initialProduct }) {
     const body = {
       ...form,
       price: form.price === "" ? null : Number(form.price),
+      mrp: form.mrp === "" ? null : Number(form.mrp),
       stock: Number(form.stock) || 0,
     };
 
@@ -115,7 +118,7 @@ export default function ProductForm({ initialProduct }) {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 max-w-2xl">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+      <div className="grid grid-cols-2 gap-5">
         <div>
           <label className={labelClass}>Name *</label>
           <input
@@ -136,7 +139,7 @@ export default function ProductForm({ initialProduct }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+      <div className="grid grid-cols-2 gap-5">
         <div>
           <label className={labelClass}>Slug *</label>
           <input
@@ -181,15 +184,27 @@ export default function ProductForm({ initialProduct }) {
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+      <div className="grid grid-cols-3 gap-5">
         <div>
-          <label className={labelClass}>Price (₹, leave blank for "Quote only")</label>
+          <label className={labelClass}>Price (₹, blank = "Quote only")</label>
           <input
             className={inputClass}
             type="number"
             step="0.01"
             value={form.price}
             onChange={(e) => update("price", e.target.value)}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>MRP (₹, optional)</label>
+          <input
+            className={inputClass}
+            type="number"
+            step="0.01"
+            min="0"
+            value={form.mrp}
+            onChange={(e) => update("mrp", e.target.value)}
+            placeholder="e.g. 1299"
           />
         </div>
         <div>
@@ -202,6 +217,11 @@ export default function ProductForm({ initialProduct }) {
           />
         </div>
       </div>
+
+      <p className="text-xs text-gray-400 -mt-3">
+        MRP is the &quot;original&quot; price: when it&apos;s higher than the price, shoppers see it struck through
+        with a &quot;% off&quot; badge. Leave it blank to show just the price.
+      </p>
 
       <div className="flex gap-8">
         <label className="flex items-center gap-2 text-sm text-gray-700">

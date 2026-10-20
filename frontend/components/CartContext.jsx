@@ -9,6 +9,11 @@ export function CartProvider({ children }) {
   const { status } = useSession();
   const [cart, setCart] = useState({ items: [], subtotal: 0 });
   const [loading, setLoading] = useState(false);
+  // Slide-out mini-cart (components/MiniCart.jsx) — opened from the header's
+  // cart icon, closed on route change or Esc.
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const openDrawer = useCallback(() => setDrawerOpen(true), []);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   const refreshCart = useCallback(async () => {
     if (status !== "authenticated") {
@@ -61,7 +66,18 @@ export function CartProvider({ children }) {
 
   return (
     <CartContext.Provider
-      value={{ cart, loading, itemCount, refreshCart, addToCart, updateQuantity, removeItem }}
+      value={{
+        cart,
+        loading,
+        itemCount,
+        refreshCart,
+        addToCart,
+        updateQuantity,
+        removeItem,
+        drawerOpen,
+        openDrawer,
+        closeDrawer,
+      }}
     >
       {children}
     </CartContext.Provider>

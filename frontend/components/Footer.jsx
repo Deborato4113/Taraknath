@@ -120,8 +120,11 @@ export default function Footer() {
       <div className="border-t border-gray-800">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 py-5 flex flex-col sm:flex-row justify-between items-center text-xs text-gray-500 gap-2 mono">
           <span>© 2026 Taraknath Engineering Works. All Rights Reserved.</span>
-          <div className="flex gap-5">
-            <Link href="#" className="hover:text-red-500 transition-colors">Privacy Policy</Link>
+          <div className="flex flex-wrap justify-center gap-x-5 gap-y-1">
+            <Link href="/privacy-policy" className="hover:text-red-500 transition-colors">Privacy Policy</Link>
+            <Link href="/terms" className="hover:text-red-500 transition-colors">Terms</Link>
+            <Link href="/shipping-policy" className="hover:text-red-500 transition-colors">Shipping</Link>
+            <Link href="/returns-policy" className="hover:text-red-500 transition-colors">Returns &amp; Refunds</Link>
             <Link href="/contact" className="hover:text-red-500 transition-colors">Help</Link>
           </div>
         </div>

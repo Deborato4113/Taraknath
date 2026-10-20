@@ -100,9 +100,14 @@ function LoginPageInner() {
             </div>
 
             <div>
-              <label className="block mono text-[10px] font-semibold tracking-widest uppercase text-gray-500 mb-1.5">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block mono text-[10px] font-semibold tracking-widest uppercase text-gray-500">
+                  Password
+                </label>
+                <Link href="/forgot-password" className="text-xs font-semibold text-blue-800 hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <input
                 type="password"
                 required

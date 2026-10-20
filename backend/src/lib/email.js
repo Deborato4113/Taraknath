@@ -133,6 +133,32 @@ async function sendOrderStatusEmail({ order, user, status }) {
   });
 }
 
+async function sendPasswordResetEmail({ to, name, resetUrl }) {
+  if (!to) return;
+
+  await send({
+    to,
+    subject: "Reset your Taraknath Engineering Works password",
+    html: `
+      <h2>Reset your password</h2>
+      <p>Hi ${escapeHtml(name || "there")}, we received a request to reset the password for your account.</p>
+      <p style="margin:24px 0;">
+        <a href="${escapeHtml(resetUrl)}"
+           style="background:#dc2626;color:#fff;text-decoration:none;padding:12px 24px;font-size:14px;font-weight:600;">
+          Choose a new password
+        </a>
+      </p>
+      <p style="color:#666;font-size:13px;">
+        This link expires in 1 hour and can only be used once. If you didn't ask for this,
+        you can safely ignore this email — your password won't change.
+      </p>
+      <p style="color:#999;font-size:12px;word-break:break-all;">
+        Button not working? Paste this into your browser:<br/>${escapeHtml(resetUrl)}
+      </p>
+    `,
+  });
+}
+
 async function sendLowStockAlert({ product }) {
   await send({
     to: OWNER_EMAILS,
@@ -186,5 +212,6 @@ module.exports = {
   sendOrderStatusEmail,
   sendLowStockAlert,
   sendQuoteRequestEmail,
+  sendPasswordResetEmail,
   LOW_STOCK_THRESHOLD,
 };

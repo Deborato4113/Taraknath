@@ -1,9 +1,42 @@
 const express = require("express");
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const { prisma } = require("../lib/prisma");
 const firebaseAdmin = require("../lib/firebaseAdmin");
+const { sendPasswordResetEmail } = require("../lib/email");
 
 const router = express.Router();
+
+// ── Password reset helpers ──────────────────────────────────────────────
+// Reset tokens live in the VerificationToken table (already in the schema,
+// and unused otherwise since sessions are JWT-based), so this feature needs
+// no schema change. Only a SHA-256 hash of the token is stored: if the
+// table ever leaked, the hashes alone couldn't be used to reset anyone's
+// password — the raw token only ever exists in the emailed link.
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
+
+const resetIdentifier = (email) => `password-reset:${email}`;
+const hashToken = (raw) => crypto.createHash("sha256").update(raw).digest("hex");
+
+// Tiny in-memory rate limiter — enough to stop someone hammering the reset
+// endpoints for one email address. Keyed by IP + email rather than IP alone
+// on purpose: behind a hosting proxy every request can appear to come from
+// the same IP, and an IP-only limit would then lock out EVERY user at once.
+// Resets on server restart, which is acceptable at this scale; swap for
+// express-rate-limit + Redis if this ever runs on multiple instances.
+const hits = new Map();
+function tooManyRequests(key, max, windowMs) {
+  const now = Date.now();
+  const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
+  recent.push(now);
+  hits.set(key, recent);
+  if (hits.size > 5000) {
+    // Opportunistic cleanup so the map can't grow forever
+    for (const [k, v] of hits) if (v.every((t) => now - t >= windowMs)) hits.delete(k);
+  }
+  return recent.length > max;
+}
 
 // Strips the password hash off a user object before it ever leaves this server
 function toSafeUser(user) {
@@ -135,50 +168,86 @@ router.post("/firebase-login", async (req, res) => {
   }
 });
 
-// Same trust model as cart.js/orders.js — only the Next.js server calls
-// these, after it has already verified who's logged in via the session.
-function requireInternalSecret(req, res, next) {
-  const secret = req.headers["x-internal-secret"];
-  if (!secret || secret !== process.env.INTERNAL_API_SECRET) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-  next();
-}
+// POST /api/auth/forgot-password — { email }
+// ALWAYS answers with the same message whether or not the email has an
+// account, so this endpoint can't be used to find out who's registered.
+router.post("/forgot-password", async (req, res) => {
+  const GENERIC = { message: "If an account exists for that email, a reset link is on its way." };
 
-// GET /api/auth/me?userId=xxx — used by the /account page
-router.get("/me", requireInternalSecret, async (req, res) => {
   try {
-    const { userId } = req.query;
-    if (!userId) return res.status(400).json({ error: "userId is required" });
+    const email = String(req.body.email || "").trim().toLowerCase();
+    if (!email) return res.status(400).json({ error: "Email is required" });
 
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) return res.status(404).json({ error: "User not found" });
+    if (tooManyRequests(`forgot|${req.ip}|${email}`, 5, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: "Too many requests. Please try again in a few minutes." });
+    }
 
-    res.json(toSafeUser(user));
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) return res.json(GENERIC);
+
+    const raw = crypto.randomBytes(32).toString("hex");
+
+    // One live reset link per account — requesting a new one voids the old.
+    await prisma.verificationToken.deleteMany({ where: { identifier: resetIdentifier(email) } });
+    await prisma.verificationToken.create({
+      data: {
+        identifier: resetIdentifier(email),
+        token: hashToken(raw),
+        expires: new Date(Date.now() + RESET_TOKEN_TTL_MS),
+      },
+    });
+
+    const resetUrl = `${FRONTEND_URL}/reset-password?token=${raw}&email=${encodeURIComponent(email)}`;
+    // Not awaited: keeps the response time the same for existing and
+    // non-existing accounts, and a failed email shouldn't surface as an error.
+    sendPasswordResetEmail({ to: email, name: user.name, resetUrl }).catch(() => {});
+
+    res.json(GENERIC);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: "Failed to fetch account" });
+    res.status(500).json({ error: "Something went wrong. Please try again." });
   }
 });
 
-// PUT /api/auth/me — { userId, name, phone } — used by the /account page's
-// edit form. Deliberately doesn't accept email or password here — changing
-// those needs its own verification flow, not a plain profile edit.
-router.put("/me", requireInternalSecret, async (req, res) => {
-  try {
-    const { userId, name, phone } = req.body;
-    if (!userId) return res.status(400).json({ error: "userId is required" });
+// POST /api/auth/reset-password — { email, token, password }
+router.post("/reset-password", async (req, res) => {
+  const INVALID = { error: "This reset link is invalid or has expired. Please request a new one." };
 
-    const user = await prisma.user.update({
-      where: { id: userId },
-      data: { name, phone },
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const { token, password } = req.body;
+
+    if (!email || !token || !password) {
+      return res.status(400).json({ error: "Email, token and new password are required" });
+    }
+    if (String(password).length < 8) {
+      return res.status(400).json({ error: "Password must be at least 8 characters" });
+    }
+    if (tooManyRequests(`reset|${req.ip}|${email}`, 10, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: "Too many attempts. Please try again in a few minutes." });
+    }
+
+    const record = await prisma.verificationToken.findUnique({
+      where: { token: hashToken(String(token)) },
     });
 
-    res.json(toSafeUser(user));
+    // Same response for every failure mode (no such token, wrong email,
+    // expired) so none of them leaks anything.
+    if (!record || record.identifier !== resetIdentifier(email) || record.expires < new Date()) {
+      return res.status(400).json(INVALID);
+    }
+
+    const hashed = await bcrypt.hash(password, 10);
+    await prisma.user.update({ where: { email }, data: { password: hashed } });
+
+    // Single use — burn every outstanding reset token for this account.
+    await prisma.verificationToken.deleteMany({ where: { identifier: resetIdentifier(email) } });
+
+    res.json({ message: "Password updated. You can now log in." });
   } catch (err) {
     console.error(err);
-    if (err.code === "P2025") return res.status(404).json({ error: "User not found" });
-    res.status(500).json({ error: "Failed to update account" });
+    // user.update throws P2025 if the account vanished between steps
+    res.status(400).json(INVALID);
   }
 });
 

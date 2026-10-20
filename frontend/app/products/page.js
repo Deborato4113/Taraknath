@@ -1,11 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { Search, SlidersHorizontal } from "lucide-react";
 import Footer from "../../components/Footer";
 import Header from "../../components/Header";
+import PriceTag from "../../components/PriceTag";
+import StockBadge from "../../components/StockBadge";
+import RatingBadge from "../../components/RatingBadge";
+import { ProductGridSkeleton } from "../../components/Skeleton";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
@@ -16,13 +21,26 @@ const SORT_OPTIONS = [
   { value: "price_desc", label: "Price: High to Low" },
 ];
 
+// useSearchParams() needs a Suspense boundary (same pattern as the login page)
 export default function ProductsSearchPage() {
+  return (
+    <Suspense fallback={null}>
+      <ProductsSearchInner />
+    </Suspense>
+  );
+}
+
+function ProductsSearchInner() {
+  // The header search bar sends people here as /products?q=bush
+  const searchParams = useSearchParams();
+  const urlQuery = searchParams.get("q") || "";
+
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState(null);
   const [error, setError] = useState("");
 
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [query, setQuery] = useState(urlQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
   const [category, setCategory] = useState("");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
@@ -37,6 +55,13 @@ export default function ProductsSearchPage() {
       .then(setCategories)
       .catch(() => {});
   }, []);
+
+  // If the URL's ?q= changes while we're already on this page (e.g. a second
+  // search from the header), follow it right away — no debounce needed.
+  useEffect(() => {
+    setQuery(urlQuery);
+    setDebouncedQuery(urlQuery);
+  }, [urlQuery]);
 
   // Debounce the search box — wait 400ms after the user stops typing
   // before it actually triggers a fetch, so every keystroke doesn't
@@ -178,7 +203,7 @@ export default function ProductsSearchPage() {
             {error && <p className="text-sm text-red-600 mb-4">{error}</p>}
 
             {!products ? (
-              <p className="text-sm text-gray-400">Loading…</p>
+              <ProductGridSkeleton count={6} />
             ) : products.length === 0 ? (
               <p className="text-sm text-gray-500">No products match your search.</p>
             ) : (
@@ -215,14 +240,15 @@ export default function ProductsSearchPage() {
                         <h3 className="font-bold text-gray-900 text-sm heading-font uppercase leading-snug mb-2 group-hover:text-red-600 transition-colors line-clamp-2">
                           {p.name}
                         </h3>
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-gray-900">
-                            {p.price ? `₹${Number(p.price).toLocaleString("en-IN")}` : "Quote on Request"}
-                          </span>
-                          {p.stock < 1 && (
-                            <span className="text-[10px] font-semibold text-red-600 uppercase">Out of Stock</span>
+                        <RatingBadge average={p.ratingAvg} count={p.ratingCount} className="mb-1.5" />
+                        <div>
+                          {p.price ? (
+                            <PriceTag price={p.price} mrp={p.mrp} size="sm" />
+                          ) : (
+                            <span className="text-sm font-bold text-gray-900">Quote on Request</span>
                           )}
                         </div>
+                        <StockBadge stock={p.stock} isBuyable={p.isBuyable} className="mt-1.5" />
                       </div>
                     </Link>
                   ))}

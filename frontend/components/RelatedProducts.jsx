@@ -2,6 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import PriceTag from "./PriceTag";
+import StockBadge from "./StockBadge";
+import RatingBadge from "./RatingBadge";
 
 // Reusable "You may also like" / "Frequently bought together" grid.
 // `items` shape matches lib/api.js's adaptProduct(): {id, slug, name,
@@ -46,11 +49,13 @@ export default function RelatedProducts({ title, items, categorySlug }) {
                 <p className="text-xs sm:text-sm font-semibold text-gray-900 heading-font uppercase line-clamp-2 mb-1">
                   {item.name}
                 </p>
+                <RatingBadge average={item.ratingAvg} count={item.ratingCount} className="mb-1" />
                 {item.isBuyable && item.price != null && (
-                  <p className="mt-auto text-sm font-bold text-gray-900">
-                    ₹{Number(item.price).toLocaleString("en-IN")}
-                  </p>
+                  <div className="mt-auto">
+                    <PriceTag price={item.price} mrp={item.mrp} size="sm" />
+                  </div>
                 )}
+                <StockBadge stock={item.stock} isBuyable={item.isBuyable} className="mt-1" />
               </div>
             </Link>
           );

@@ -5,6 +5,9 @@ import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, ShieldCheck, Wrench, Clock } from "lucide-react";
 import Footer from "./Footer";
 import Header from "./Header";
+import PriceTag from "./PriceTag";
+import StockBadge from "./StockBadge";
+import RatingBadge from "./RatingBadge";
 
 const BEARING_ICONS = [ShieldCheck, Wrench, Clock];
 
@@ -73,15 +76,30 @@ function ProductList({ items, category }) {
               {item.desc}
             </p>
 
-            <div className="mt-auto flex flex-wrap gap-4 items-center">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 bg-green-500 rounded-full" />
-                <span className="text-xs text-gray-500">Available on Request</span>
+            {/* Buyable products get the store treatment (rating, price, stock);
+                quote-only products keep "Available on Request". */}
+            {item.isBuyable && item.price != null ? (
+              <div className="mt-auto space-y-1.5">
+                <RatingBadge average={item.ratingAvg} count={item.ratingCount} />
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <PriceTag price={item.price} mrp={item.mrp} size="sm" />
+                  <StockBadge stock={item.stock} isBuyable={item.isBuyable} />
+                </div>
+                <span className="block mono text-[10px] text-gray-400 tracking-widest uppercase">
+                  ISO 9001:2015 Certified
+                </span>
               </div>
-              <span className="mono text-[10px] text-gray-400 tracking-widest uppercase">
-                ISO 9001:2015 Certified
-              </span>
-            </div>
+            ) : (
+              <div className="mt-auto flex flex-wrap gap-4 items-center">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 bg-green-500 rounded-full" />
+                  <span className="text-xs text-gray-500">Available on Request</span>
+                </div>
+                <span className="mono text-[10px] text-gray-400 tracking-widest uppercase">
+                  ISO 9001:2015 Certified
+                </span>
+              </div>
+            )}
 
             <div className="mt-4">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-widest uppercase text-red-600 group-hover:gap-3 transition-all">

@@ -117,6 +117,7 @@ model Product {
 
   // E-commerce fields — nullable because some items stay "quote only"
   price       Decimal? @db.Decimal(10, 2)
+  mrp Decimal? @db.Decimal(10, 2)
   isBuyable   Boolean  @default(false) // false = "Request a Quote" only, true = shows Add to Cart
   stock       Int      @default(0)
   isPublished Boolean  @default(true)
