@@ -1,0 +1,26 @@
+# Apply everything:   kubectl apply -k k8s/
+# Prerequisite:       cp secrets.env.example secrets.env   (then edit it)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: taraknath
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres.yaml       # remove this line (and use an external DATABASE_URL) to use a managed DB such as Neon
+  - mosquitto.yaml
+  - backend.yaml
+  - worker.yaml
+  - frontend.yaml
+  - db-push-job.yaml
+  - network-policy.yaml
+
+configMapGenerator:
+  - name: mosquitto-conf
+    files:
+      - mosquitto.conf
+
+secretGenerator:
+  - name: app-secrets
+    envs:
+      - secrets.env

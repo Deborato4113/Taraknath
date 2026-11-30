@@ -5,6 +5,7 @@ const { attachRatings } = require("../lib/ratings");
 const router = express.Router();
 
 // GET /api/products?category=deck&q=bush&minPrice=100&maxPrice=5000&inStock=true&sort=price_asc&limit=6
+// Add &page=1&pageSize=12 to get { items, total, page, pageSize, totalPages } instead of a plain array.
 // All filters are optional and combine — used by both the per-category
 // pages (category only) and the /products search page (any combination).
 router.get("/", async (req, res) => {
@@ -18,13 +19,12 @@ router.get("/", async (req, res) => {
     };
 
     if (q) {
-      // No `mode: "insensitive"` here — that's a Postgres-only Prisma
-      // option and this schema targets MySQL, where the default column
-      // collation already makes `contains` case-insensitive.
+      // `mode: "insensitive"` makes Postgres match like MySQL did
+      // ("locker" finds "Locker"); without it Postgres is case-sensitive.
       where.OR = [
-        { name: { contains: q } },
-        { description: { contains: q } },
-        { sku: { contains: q } },
+        { name: { contains: q, mode: "insensitive" } },
+        { description: { contains: q, mode: "insensitive" } },
+        { sku: { contains: q, mode: "insensitive" } },
       ];
     }
 
@@ -35,11 +35,46 @@ router.get("/", async (req, res) => {
       };
     }
 
+    // Explicit NULL placement and an `id` tie-breaker: MySQL and Postgres
+    // order NULL prices and equal timestamps differently, and the seeded
+    // products share timestamps. These keep the order exactly as it was on
+    // MySQL (quote-only / no-price items first when ascending, last when
+    // descending) and keep paging stable.
     const orderBy =
-      sort === "price_asc" ? { price: "asc" } :
-      sort === "price_desc" ? { price: "desc" } :
-      sort === "newest" ? { createdAt: "desc" } :
-      { createdAt: "asc" }; // default — original display order
+      sort === "price_asc" ? [{ price: { sort: "asc", nulls: "first" } }, { id: "asc" }] :
+      sort === "price_desc" ? [{ price: { sort: "desc", nulls: "last" } }, { id: "asc" }] :
+      sort === "newest" ? [{ createdAt: "desc" }, { id: "desc" }] :
+      [{ createdAt: "asc" }, { id: "asc" }]; // default — original display order
+
+    // Paged mode — used by the /products page's "Load more". Only switches
+    // on when `page` is sent, so every existing caller that expects a plain
+    // array keeps getting exactly that.
+    if (req.query.page !== undefined) {
+      const page = Math.max(1, Math.floor(Number(req.query.page)) || 1);
+      const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 12, 1), 48);
+
+      const [total, items] = await Promise.all([
+        prisma.product.count({ where }),
+        prisma.product.findMany({
+          where,
+          include: {
+            images: { orderBy: { position: "asc" } },
+            category: true,
+          },
+          orderBy,
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        }),
+      ]);
+
+      return res.json({
+        items: await attachRatings(items),
+        total,
+        page,
+        pageSize,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      });
+    }
 
     // Optional cap, used by the header's search-suggestion dropdown so it
     // doesn't download every match just to show the first few.

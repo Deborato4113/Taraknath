@@ -2,10 +2,35 @@ const express = require("express");
 const crypto = require("crypto");
 const Razorpay = require("razorpay");
 const { prisma } = require("../lib/prisma");
-const { sendOrderConfirmationEmail, sendLowStockAlert, LOW_STOCK_THRESHOLD } = require("../lib/email");
+const { publish } = require("../lib/mqtt");
+const { sendOrderConfirmationEmail, sendOrderStatusEmail, sendLowStockAlert, LOW_STOCK_THRESHOLD } = require("../lib/email");
 const { evaluateCoupon } = require("./coupons");
+const { createFailureLimiter } = require("../lib/rateLimit");
+const { isValidGstin, normalizeGstin, buildInvoice, getSeller } = require("../lib/gst");
+const { renderInvoice } = require("../lib/invoicePdf");
 
 const router = express.Router();
+
+// Guest order tracking is public, so it's the one place someone could sit
+// and guess. Failed lookups (404) are limited per order ID — the thing
+// being attacked — and per contact string, so neither "try many contacts
+// against one order" nor "try one contact against many orders" works.
+// A correct lookup is never counted, so real customers are unaffected.
+const trackByOrderLimiter = createFailureLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyFn: (req) => (req.body?.orderId ? `track-order:${String(req.body.orderId).trim()}` : null),
+  message: "Too many failed lookups for this order. Please wait a few minutes and try again.",
+});
+const trackByContactLimiter = createFailureLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  keyFn: (req) => (req.body?.contact ? `track-contact:${String(req.body.contact).trim().toLowerCase()}` : null),
+  message: "Too many failed lookups. Please wait a few minutes and try again.",
+});
+
+// Statuses where money has actually been collected.
+const PAID_STATUSES = ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"];
 
 function requireInternalSecret(req, res, next) {
   const secret = req.headers["x-internal-secret"];
@@ -31,6 +56,14 @@ router.post("/", async (req, res) => {
   try {
     const { userId, address, couponCode } = req.body;
     if (!userId) return res.status(400).json({ error: "userId is required" });
+
+    // Optional B2B details for the GST invoice. Blank = a normal consumer
+    // order. A GSTIN that's present must be valid (format + check character).
+    const gstin = normalizeGstin(req.body.gstin);
+    if (gstin && !isValidGstin(gstin)) {
+      return res.status(400).json({ error: "That GSTIN doesn't look valid. Please check it and try again." });
+    }
+    const billingName = String(req.body.billingName || "").trim().slice(0, 150) || null;
 
     const cartItems = await prisma.cartItem.findMany({
       where: { userId },
@@ -92,6 +125,8 @@ router.post("/", async (req, res) => {
         discount,
         total,
         couponId,
+        gstin: gstin || null,
+        billingName,
         status: "PENDING",
         items: {
           create: cartItems.map((item) => ({
@@ -232,9 +267,23 @@ router.post("/verify", async (req, res) => {
     });
     sendOrderConfirmationEmail({ order: fullOrder, user: fullOrder.user }).catch(() => {});
 
+    publish("orders/paid", {
+      orderId: fullOrder.id,
+      status: fullOrder.status,
+      total: Number(fullOrder.total),
+      itemCount: fullOrder.items.reduce((n, i) => n + i.quantity, 0),
+    });
+
     for (const product of updatedProducts) {
       if (product.stock <= LOW_STOCK_THRESHOLD) {
         sendLowStockAlert({ product }).catch(() => {});
+        publish("stock/low", {
+          productId: product.id,
+          sku: product.sku ?? null,
+          name: product.name,
+          stock: product.stock,
+          threshold: LOW_STOCK_THRESHOLD,
+        });
       }
     }
 
@@ -251,7 +300,7 @@ router.post("/verify", async (req, res) => {
 // returned. Deliberately returns the SAME generic error whether the order
 // doesn't exist or the contact just doesn't match it — telling those apart
 // would let someone enumerate valid order IDs by trial and error.
-router.post("/track", async (req, res) => {
+router.post("/track", trackByOrderLimiter, trackByContactLimiter, async (req, res) => {
   try {
     const { orderId, contact } = req.body;
     if (!orderId || !contact) {
@@ -403,6 +452,144 @@ router.post("/:orderId/reorder", async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Failed to reorder" });
+  }
+});
+
+// POST /api/orders/:orderId/cancel — { userId }
+// Customer-initiated cancellation, allowed until the order ships.
+//   PENDING            → nothing was charged: just cancel (and give the
+//                        coupon redemption back, since it was reserved at
+//                        order creation).
+//   PAID / PROCESSING  → refund the payment through Razorpay, put the
+//                        stock back, then cancel.
+//   SHIPPED/DELIVERED  → refused; those go through returns instead.
+// The status is claimed with a conditional update FIRST, so two quick
+// clicks (or two tabs) can never both go on to refund the same payment.
+router.post("/:orderId/cancel", async (req, res) => {
+  try {
+    const { userId } = req.body;
+    if (!userId) return res.status(400).json({ error: "userId is required" });
+
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.orderId },
+      include: { items: true, payment: true, user: true },
+    });
+    if (!order || order.userId !== userId) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    if (order.status === "CANCELLED") {
+      return res.status(400).json({ error: "This order has already been cancelled." });
+    }
+    if (order.status === "SHIPPED" || order.status === "DELIVERED") {
+      return res.status(400).json({
+        error:
+          order.status === "SHIPPED"
+            ? "This order has already shipped, so it can't be cancelled. You can return it once it arrives — see our Returns & Refunds policy."
+            : "This order has been delivered, so it can't be cancelled. See our Returns & Refunds policy.",
+      });
+    }
+
+    const wasPaid = order.status === "PAID" || order.status === "PROCESSING";
+    if (wasPaid && !order.payment?.razorpayPaymentId) {
+      // Shouldn't happen, but never cancel a paid order we can't refund.
+      return res.status(409).json({ error: "We couldn't find the payment for this order. Please contact us to cancel it." });
+    }
+
+    // Claim the cancellation. If the status changed under us (e.g. payment
+    // verification landed a moment ago, or an admin shipped it), back out.
+    const claimed = await prisma.order.updateMany({
+      where: { id: order.id, status: order.status },
+      data: { status: "CANCELLED" },
+    });
+    if (claimed.count === 0) {
+      return res.status(409).json({ error: "This order just changed status. Please refresh and try again." });
+    }
+
+    let refundId = null;
+    if (wasPaid) {
+      try {
+        const refund = await razorpay.payments.refund(order.payment.razorpayPaymentId, {
+          amount: Math.round(Number(order.payment.amount) * 100),
+          speed: "normal",
+          notes: { orderId: order.id, reason: "Cancelled by customer" },
+        });
+        refundId = refund?.id || null;
+      } catch (refundErr) {
+        console.error("Refund failed for order", order.id, refundErr);
+        // Put the order back exactly as it was — nothing was refunded.
+        await prisma.order.updateMany({
+          where: { id: order.id, status: "CANCELLED" },
+          data: { status: order.status },
+        });
+        return res.status(502).json({
+          error: "We couldn't process the refund automatically, so the order was NOT cancelled. Please contact us and we'll sort it out.",
+        });
+      }
+
+      // Money is on its way back — return the stock.
+      await prisma.$transaction(
+        order.items.map((item) =>
+          prisma.product.update({
+            where: { id: item.productId },
+            data: { stock: { increment: item.quantity } },
+          })
+        )
+      );
+    } else if (order.couponId) {
+      // Never paid, so the reserved coupon redemption is simply released.
+      await prisma.coupon.updateMany({
+        where: { id: order.couponId, timesUsed: { gt: 0 } },
+        data: { timesUsed: { decrement: 1 } },
+      });
+    }
+
+    sendOrderStatusEmail({ order, user: order.user, status: "CANCELLED" }).catch(() => {});
+
+    publish("orders/cancelled", { orderId: order.id, previousStatus: order.status, refunded: wasPaid });
+
+    res.json({ ok: true, status: "CANCELLED", refunded: wasPaid, refundId });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to cancel order" });
+  }
+});
+
+// GET /api/orders/:orderId/invoice?userId=xxx — GST invoice as a PDF.
+// Only for orders that have actually been paid; an unpaid or cancelled
+// order has nothing to invoice.
+router.get("/:orderId/invoice", async (req, res) => {
+  try {
+    const { userId } = req.query;
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.orderId },
+      include: {
+        items: { include: { product: { select: { name: true, sku: true } } } },
+        address: true,
+        coupon: { select: { code: true } },
+        user: { select: { name: true, email: true } },
+      },
+    });
+
+    if (!order || order.userId !== userId) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+    if (!PAID_STATUSES.includes(order.status)) {
+      return res.status(400).json({ error: "An invoice is only available for paid orders." });
+    }
+
+    const seller = getSeller();
+    const invoice = buildInvoice(order, seller);
+
+    res.set({
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${invoice.invoiceNumber}.pdf"`,
+      "Cache-Control": "no-store",
+    });
+    renderInvoice({ order, invoice, seller, buyer: order.user }, res);
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) res.status(500).json({ error: "Failed to generate invoice" });
   }
 });
 

@@ -1,0 +1,28 @@
+# OPTIONAL: expose the site through an NGINX ingress instead of port-forward.
+# Needs an ingress controller, and the images must be rebuilt with matching URLs:
+#   SITE_URL=http://tew.localtest.me   PUBLIC_API_URL=http://api.tew.localtest.me
+# (*.localtest.me resolves to 127.0.0.1 — no hosts-file edit needed.) Also set
+# FRONTEND_URL and NEXTAUTH_URL in k8s/configmap.yaml to http://tew.localtest.me.
+#   kubectl apply -n taraknath -f k8s/optional/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: taraknath
+  namespace: taraknath
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: tew.localtest.me
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: frontend, port: { number: 3000 } }
+    - host: api.tew.localtest.me
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: backend, port: { number: 4000 } }

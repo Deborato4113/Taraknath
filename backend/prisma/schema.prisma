@@ -1,12 +1,12 @@
 // Prisma schema for Taraknath Engineering Works e-commerce backend
-// Database: MySQL (works with PlanetScale, Railway, or any managed MySQL)
+// Database: PostgreSQL (Neon in production; a postgres container for Docker/K8s)
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -145,7 +145,7 @@ model Product {
 
 model Review {
   id      String  @id @default(cuid())
-  rating  Int // 1-5, enforced in the API layer (Prisma/MySQL don't do range checks)
+  rating  Int // 1-5, enforced in the API layer (Prisma/Postgres schema has no range check here)
   comment String? @db.Text
 
   // Set at creation time from the user's order history — true only if
@@ -351,6 +351,11 @@ model Order {
   couponId String?
   coupon   Coupon? @relation(fields: [couponId], references: [id])
 
+  // Optional B2B billing details captured at checkout, used on the GST
+  // invoice. Both are nullable so existing orders are unaffected.
+  gstin       String? @db.VarChar(15)
+  billingName String? @db.VarChar(150)
+
   items   OrderItem[]
   payment Payment?
 
@@ -399,4 +404,16 @@ model Payment {
   updatedAt DateTime @updatedAt
 
   @@map("payments")
+}
+
+// ─────────────────────────────────────────────
+// NEWSLETTER
+// ─────────────────────────────────────────────
+
+model NewsletterSubscriber {
+  id        String   @id @default(cuid())
+  email     String   @unique // stored lowercase
+  createdAt DateTime @default(now())
+
+  @@map("newsletter_subscribers")
 }

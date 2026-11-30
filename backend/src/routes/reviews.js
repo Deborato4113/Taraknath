@@ -57,6 +57,47 @@ router.get("/", async (req, res) => {
   }
 });
 
+// GET /api/reviews/featured
+// Real customer reviews for the home page: 4-5 stars with an actual
+// written comment, verified purchases first. Only the author's FIRST name
+// is returned (no email, no surname) — these are shown publicly. Returns
+// an empty list when there's nothing worth featuring, and the page simply
+// hides the section.
+router.get("/featured", async (req, res) => {
+  try {
+    const candidates = await prisma.review.findMany({
+      where: { rating: { gte: 4 }, comment: { not: null } },
+      orderBy: [{ isVerifiedPurchase: "desc" }, { rating: "desc" }, { createdAt: "desc" }],
+      take: 30,
+      include: {
+        user: { select: { name: true } },
+        product: {
+          select: { name: true, slug: true, isPublished: true, category: { select: { slug: true } } },
+        },
+      },
+    });
+
+    const featured = candidates
+      .filter((r) => r.product?.isPublished && (r.comment || "").trim().length >= 25)
+      .slice(0, 6)
+      .map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        comment: r.comment.trim(),
+        isVerifiedPurchase: r.isVerifiedPurchase,
+        createdAt: r.createdAt,
+        firstName: (r.user?.name || "").trim().split(/\s+/)[0] || "Customer",
+        product: { name: r.product.name, slug: r.product.slug, categorySlug: r.product.category?.slug },
+      }));
+
+    res.json(featured);
+  } catch (err) {
+    console.error(err);
+    // The home page treats this as optional, so fail soft.
+    res.json([]);
+  }
+});
+
 // POST /api/reviews — { userId, productId, rating, comment }
 // One review per user per product — submitting again (e.g. editing) just
 // overwrites the existing one via upsert, rather than erroring or

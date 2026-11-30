@@ -1,0 +1,21 @@
+# Non-secret settings. Secrets live in secrets.env (see kustomization.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: taraknath
+data:
+  # Backend
+  PORT: "4000"
+  FRONTEND_URL: "http://localhost:3000"          # CORS origin = the address you browse to
+  MQTT_URL: "mqtt://mosquitto:1883"
+  LOW_STOCK_THRESHOLD: "5"
+  GST_RATE: "18"
+  SELLER_NAME: "Taraknath Engineering Works"
+  SELLER_STATE: "West Bengal"
+  SELLER_ADDRESS: "135, Rafi Ahmed Kidwai Road, Kolkata - 700 055, West Bengal, India"
+  SELLER_PHONE: ""
+  SELLER_EMAIL: ""
+  # Frontend (server side). The BROWSER-facing URLs are baked into the image at build time.
+  INTERNAL_API_URL: "http://backend:4000"
+  NEXTAUTH_URL: "http://localhost:3000"

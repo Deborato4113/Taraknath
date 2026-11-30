@@ -13,6 +13,7 @@ const wishlistRouter = require("./routes/wishlist");
 const quotesRouter = require("./routes/quotes");
 const couponsRouter = require("./routes/coupons");
 const reviewsRouter = require("./routes/reviews");
+const newsletterRouter = require("./routes/newsletter");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -41,7 +42,19 @@ app.use("/api/wishlist", wishlistRouter);
 app.use("/api/quotes", quotesRouter);
 app.use("/api/coupons", couponsRouter);
 app.use("/api/reviews", reviewsRouter);
+app.use("/api/newsletter", newsletterRouter);
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Backend API running on http://localhost:${PORT}`);
 });
+
+// Docker / Kubernetes stop containers with SIGTERM: finish in-flight
+// requests, close the MQTT connection, then exit.
+function shutdown() {
+  server.close(() => {
+    require("./lib/mqtt").close().finally(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

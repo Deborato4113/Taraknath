@@ -1,0 +1,64 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels: { app.kubernetes.io/name: frontend }
+spec:
+  selector: { app.kubernetes.io/name: frontend }
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: { app.kubernetes.io/name: frontend }
+spec:
+  replicas: 2                  # stateless — safe to scale
+  selector:
+    matchLabels: { app.kubernetes.io/name: frontend }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: frontend }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: frontend
+          image: taraknath-frontend:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - name: INTERNAL_API_URL
+              valueFrom:
+                configMapKeyRef: { name: app-config, key: INTERNAL_API_URL }
+            - name: NEXTAUTH_URL
+              valueFrom:
+                configMapKeyRef: { name: app-config, key: NEXTAUTH_URL }
+            - name: INTERNAL_API_SECRET
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: INTERNAL_API_SECRET }
+            - name: NEXTAUTH_SECRET
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: NEXTAUTH_SECRET }
+            - name: RESEND_API_KEY
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: RESEND_API_KEY }
+          readinessProbe:
+            httpGet: { path: /api/auth/providers, port: 3000 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/auth/providers, port: 3000 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { memory: 512Mi }

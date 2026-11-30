@@ -1,0 +1,158 @@
+# Whole stack on one machine:  docker compose up --build
+#   frontend  http://localhost:3000
+#   backend   http://localhost:4000/api/health
+#   MQTT      localhost:1883 (user/password from .env) — try MQTT Explorer
+#
+# Setup: copy .env.example to .env and fill it in first.
+
+name: taraknath
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-taraknath}
+      # POSTGRES_PASSWORD is the new name; MYSQL_ROOT_PASSWORD from an older .env still works.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-${MYSQL_ROOT_PASSWORD:?set POSTGRES_PASSWORD in .env}}
+      POSTGRES_DB: ${POSTGRES_DB:-taraknath}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    environment:
+      MQTT_USERNAME: ${MQTT_USERNAME:-taraknath}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env}
+    # Build the password file from the env vars, then hand over to mosquitto
+    command:
+      - sh
+      - -c
+      - >
+        mosquitto_passwd -b -c /mosquitto/passwd "$$MQTT_USERNAME" "$$MQTT_PASSWORD" &&
+        chown mosquitto:mosquitto /mosquitto/passwd && chmod 600 /mosquitto/passwd &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto_data:/mosquitto/data
+    ports:
+      - "127.0.0.1:1883:1883" # local only — remove if you don't want host access
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -u \"$$MQTT_USERNAME\" -P \"$$MQTT_PASSWORD\" -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # One-shot: create/update the tables to match prisma/schema.prisma, then exit.
+  # (Never resets or drops data.) Seed products once, after the stack is up:
+  #   docker compose exec backend node prisma/seed.js
+  migrate:
+    build:
+      context: ./backend
+      target: migrate
+    image: taraknath-migrate:local
+    restart: "no"
+    environment: &db-env
+      DATABASE_URL: postgresql://${POSTGRES_USER:-taraknath}:${POSTGRES_PASSWORD:-${MYSQL_ROOT_PASSWORD}}@postgres:5432/${POSTGRES_DB:-taraknath}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: ./backend
+      target: prod
+    image: taraknath-backend:local
+    restart: unless-stopped
+    environment: &backend-env
+      <<: *db-env
+      PORT: "4000"
+      FRONTEND_URL: ${SITE_URL:-http://localhost:3000}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      OWNER_ALERT_EMAIL: ${OWNER_ALERT_EMAIL:-}
+      LOW_STOCK_THRESHOLD: ${LOW_STOCK_THRESHOLD:-5}
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      FIREBASE_CLIENT_EMAIL: ${FIREBASE_CLIENT_EMAIL:-}
+      FIREBASE_PRIVATE_KEY: ${FIREBASE_PRIVATE_KEY:-}
+      SELLER_NAME: ${SELLER_NAME:-Taraknath Engineering Works}
+      SELLER_GSTIN: ${SELLER_GSTIN:-}
+      SELLER_STATE: ${SELLER_STATE:-West Bengal}
+      SELLER_ADDRESS: ${SELLER_ADDRESS:-}
+      SELLER_PHONE: ${SELLER_PHONE:-}
+      SELLER_EMAIL: ${SELLER_EMAIL:-}
+      GST_RATE: ${GST_RATE:-18}
+      MQTT_URL: mqtt://mosquitto:1883
+      MQTT_USERNAME: ${MQTT_USERNAME:-taraknath}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+    ports:
+      - "4000:4000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mosquitto:
+        condition: service_healthy
+
+  # Listens to the events the backend publishes (see backend/src/worker.js)
+  worker:
+    image: taraknath-backend:local
+    restart: unless-stopped
+    command: ["node", "src/worker.js"]
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      MQTT_USERNAME: ${MQTT_USERNAME:-taraknath}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      WORKER_HEALTH_PORT: "4100"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4100/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      backend:
+        condition: service_started
+      mosquitto:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # What the BROWSER uses to reach the API
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_SITE_URL: ${SITE_URL:-http://localhost:3000}
+        NEXT_PUBLIC_WHATSAPP_NUMBER: ${NEXT_PUBLIC_WHATSAPP_NUMBER:-}
+        NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
+        NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
+        NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:-}
+        NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
+    image: taraknath-frontend:local
+    restart: unless-stopped
+    environment:
+      # What the Next SERVER (inside Docker) uses — the backend's service name
+      INTERNAL_API_URL: http://backend:4000
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?set NEXTAUTH_SECRET in .env}
+      NEXTAUTH_URL: ${SITE_URL:-http://localhost:3000}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  mosquitto_data:

@@ -1,0 +1,33 @@
+# Creates/updates the tables to match prisma/schema.prisma, then finishes.
+# It retries with back-off while PostgreSQL is still starting.
+#
+# `prisma db push` never resets data: if a schema change would lose data it
+# stops and fails instead. Do NOT add --force-reset / --accept-data-loss.
+#
+# A finished Job can't be edited in place, so DOCKER.md deletes it before
+# each `kubectl apply -k` (harmless if it's already gone).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-push
+spec:
+  backoffLimit: 8
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db-push
+        tew/db-client: "true"
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: db-push
+          image: taraknath-migrate:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: DATABASE_URL }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }

@@ -1,0 +1,14 @@
+{
+  "name": "taraknath-mysql-to-postgres",
+  "version": "1.0.0",
+  "private": true,
+  "description": "One-time copy of the Taraknath database from MySQL (Aiven) to PostgreSQL (Neon)",
+  "scripts": {
+    "copy": "node copy-data.js",
+    "dry-run": "node copy-data.js --dry-run"
+  },
+  "dependencies": {
+    "mysql2": "^3.11.0",
+    "pg": "^8.12.0"
+  }
+}

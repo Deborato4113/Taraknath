@@ -1,6 +1,7 @@
 const express = require("express");
 const { prisma } = require("../lib/prisma");
-const { sendOrderStatusEmail } = require("../lib/email");
+const { publish } = require("../lib/mqtt");
+const { sendOrderStatusEmail, LOW_STOCK_THRESHOLD } = require("../lib/email");
 
 const router = express.Router();
 
@@ -23,23 +24,94 @@ router.use(requireInternalSecret);
 // DASHBOARD STATS
 // ─────────────────────────────────────────────
 
+// Statuses where money has actually been collected.
+const PAID_STATUSES = ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"];
+
+// Day buckets use India time (IST, UTC+5:30), since that's when the shop's
+// "today" starts — bucketing by UTC would push late-evening orders into the
+// next day.
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const istDayKey = (date) => new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+
 // GET /api/admin/stats
+// Besides the four headline counters this returns what the dashboard
+// charts need: 30 days of sales, the best sellers in that window, and
+// buyable products that are running low on stock.
 router.get("/stats", async (req, res) => {
   try {
-    const [productCount, pendingOrders, allOrders, paidOrders] = await Promise.all([
-      prisma.product.count(),
-      prisma.order.count({ where: { status: "PENDING" } }),
-      prisma.order.count(),
-      prisma.order.findMany({ where: { status: { in: ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"] } } }),
-    ]);
+    const DAYS = 30;
+    const now = new Date();
+
+    // Keys for the last 30 days, oldest first, so days with no orders still
+    // appear on the chart as zero rather than being skipped.
+    const keys = [];
+    for (let i = DAYS - 1; i >= 0; i--) keys.push(istDayKey(new Date(now.getTime() - i * 86400000)));
+    const since = new Date(Date.parse(`${keys[0]}T00:00:00Z`) - IST_OFFSET_MS);
+
+    const [productCount, pendingOrders, allOrders, paidOrders, recentOrders, recentItems, lowStock] =
+      await Promise.all([
+        prisma.product.count(),
+        prisma.order.count({ where: { status: "PENDING" } }),
+        prisma.order.count(),
+        prisma.order.findMany({ where: { status: { in: PAID_STATUSES } } }),
+        prisma.order.findMany({
+          where: { status: { in: PAID_STATUSES }, createdAt: { gte: since } },
+          select: { total: true, createdAt: true },
+        }),
+        prisma.orderItem.findMany({
+          where: { order: { status: { in: PAID_STATUSES }, createdAt: { gte: since } } },
+          select: {
+            quantity: true,
+            price: true,
+            product: { select: { id: true, name: true, slug: true, sku: true } },
+          },
+        }),
+        prisma.product.findMany({
+          where: { isBuyable: true, isPublished: true, stock: { lte: LOW_STOCK_THRESHOLD } },
+          orderBy: { stock: "asc" },
+          take: 10,
+          select: { id: true, name: true, sku: true, stock: true },
+        }),
+      ]);
 
     const revenue = paidOrders.reduce((sum, o) => sum + Number(o.total), 0);
+
+    const byDay = new Map(keys.map((k) => [k, { date: k, revenue: 0, orders: 0 }]));
+    for (const o of recentOrders) {
+      const bucket = byDay.get(istDayKey(new Date(o.createdAt)));
+      if (bucket) {
+        bucket.revenue += Number(o.total);
+        bucket.orders += 1;
+      }
+    }
+    const salesByDay = keys.map((k) => {
+      const b = byDay.get(k);
+      return { ...b, revenue: Math.round(b.revenue * 100) / 100 };
+    });
+
+    const byProduct = new Map();
+    for (const item of recentItems) {
+      if (!item.product) continue;
+      const row = byProduct.get(item.product.id) || { ...item.product, units: 0, revenue: 0 };
+      row.units += item.quantity;
+      row.revenue += Number(item.price) * item.quantity;
+      byProduct.set(item.product.id, row);
+    }
+    const topProducts = [...byProduct.values()]
+      .sort((a, b) => b.units - a.units || b.revenue - a.revenue)
+      .slice(0, 5)
+      .map((p) => ({ ...p, revenue: Math.round(p.revenue * 100) / 100 }));
 
     res.json({
       productCount,
       orderCount: allOrders,
       pendingOrders,
       revenue,
+      salesByDay,
+      salesWindowDays: DAYS,
+      topProducts,
+      lowStock,
+      lowStockThreshold: LOW_STOCK_THRESHOLD,
     });
   } catch (err) {
     console.error(err);
@@ -205,7 +277,7 @@ router.delete("/products/:id", async (req, res) => {
 // GET /api/admin/categories
 router.get("/categories", async (req, res) => {
   try {
-    const categories = await prisma.category.findMany({ orderBy: { code: "asc" } });
+    const categories = await prisma.category.findMany({ orderBy: { code: { sort: "asc", nulls: "first" } } });
     res.json(categories);
   } catch (err) {
     console.error(err);
@@ -240,6 +312,90 @@ router.get("/orders", async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Failed to fetch orders" });
+  }
+});
+
+// Spreadsheet apps treat a cell starting with = + - or @ as a formula, so
+// a customer who typed "=HYPERLINK(...)" as their name could run something
+// on whoever opens the export. Prefixing a quote makes it plain text.
+function csvCell(value) {
+  let v = value == null ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`;
+  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+// GET /api/admin/orders/export.csv?status=PROCESSING&from=2026-10-01&to=2026-10-31
+// One row per order. All filters optional. Defined before the
+// "/orders/:id/..." routes purely for readability — there's no clash.
+router.get("/orders/export.csv", async (req, res) => {
+  try {
+    const { status, from, to } = req.query;
+    if (status && !ALL_STATUSES.includes(status)) {
+      return res.status(400).json({ error: `status must be one of ${ALL_STATUSES.join(", ")}` });
+    }
+
+    const createdAt = {};
+    if (from) {
+      const d = new Date(`${from}T00:00:00+05:30`);
+      if (Number.isNaN(d.getTime())) return res.status(400).json({ error: "from must be a date like 2026-10-01" });
+      createdAt.gte = d;
+    }
+    if (to) {
+      const d = new Date(`${to}T23:59:59.999+05:30`);
+      if (Number.isNaN(d.getTime())) return res.status(400).json({ error: "to must be a date like 2026-10-31" });
+      createdAt.lte = d;
+    }
+
+    const orders = await prisma.order.findMany({
+      where: { ...(status ? { status } : {}), ...(from || to ? { createdAt } : {}) },
+      include: {
+        user: { select: { name: true, email: true, phone: true } },
+        address: true,
+        coupon: { select: { code: true } },
+        payment: { select: { razorpayPaymentId: true } },
+        items: { include: { product: { select: { name: true, sku: true } } } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const header = [
+      "Order ID", "Date (IST)", "Status", "Customer", "Email", "Phone",
+      "Items", "Subtotal", "Discount", "Total", "Coupon", "GSTIN", "Billing name",
+      "Ship to city", "Ship to state", "Pincode", "Razorpay payment ID",
+    ];
+
+    const rows = orders.map((o) => [
+      o.id,
+      new Date(o.createdAt.getTime() + IST_OFFSET_MS).toISOString().replace("T", " ").slice(0, 16),
+      o.status,
+      o.user?.name || "",
+      o.user?.email || "",
+      o.address?.phone || o.user?.phone || "",
+      o.items.map((i) => `${i.product?.name || "Item"} x${i.quantity}`).join("; "),
+      Number(o.subtotal).toFixed(2),
+      Number(o.discount).toFixed(2),
+      Number(o.total).toFixed(2),
+      o.coupon?.code || "",
+      o.gstin || "",
+      o.billingName || "",
+      o.address?.city || "",
+      o.address?.state || "",
+      o.address?.pincode || "",
+      o.payment?.razorpayPaymentId || "",
+    ]);
+
+    const csv = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+
+    res.set({
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="orders-${istDayKey(new Date())}.csv"`,
+      "Cache-Control": "no-store",
+    });
+    // Leading BOM so Excel opens it as UTF-8 (names, ₹, etc.)
+    res.send("\uFEFF" + csv);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to export orders" });
   }
 });
 
@@ -285,6 +441,7 @@ router.put("/orders/:id/status", async (req, res) => {
     // already succeeded in the database by this point, so an email
     // provider hiccup shouldn't turn into a 500 for the admin.
     sendOrderStatusEmail({ order, user: order.user, status }).catch(() => {});
+    publish("orders/status", { orderId: order.id, status });
 
     // order.user includes the password hash (needed internally for the
     // email step above) — never let that leave this server.
@@ -294,6 +451,74 @@ router.put("/orders/:id/status", async (req, res) => {
     console.error(err);
     if (err.code === "P2025") return res.status(404).json({ error: "Order not found" });
     res.status(500).json({ error: "Failed to update order status" });
+  }
+});
+
+// ─────────────────────────────────────────────
+// REVIEW MODERATION
+// ─────────────────────────────────────────────
+
+// GET /api/admin/reviews?rating=1&limit=100 — newest first, with the
+// product and author so an admin can judge a review without opening
+// anything else. "rating" filters to one star value (handy for 1-2 star
+// triage).
+router.get("/reviews", async (req, res) => {
+  try {
+    const { rating, limit } = req.query;
+    const take = Math.min(Math.max(Number(limit) || 100, 1), 300);
+
+    const where = {};
+    if (rating) {
+      const r = Number(rating);
+      if (!Number.isInteger(r) || r < 1 || r > 5) {
+        return res.status(400).json({ error: "rating must be a whole number from 1 to 5" });
+      }
+      where.rating = r;
+    }
+
+    const reviews = await prisma.review.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take,
+      include: {
+        user: { select: { name: true, email: true } },
+        product: { select: { id: true, name: true, slug: true, category: { select: { slug: true } } } },
+      },
+    });
+    res.json(reviews);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch reviews" });
+  }
+});
+
+// DELETE /api/admin/reviews/:id — remove a review (spam, abuse, etc.)
+router.delete("/reviews/:id", async (req, res) => {
+  try {
+    await prisma.review.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (err) {
+    if (err.code === "P2025") return res.status(404).json({ error: "Review not found" });
+    console.error(err);
+    res.status(500).json({ error: "Failed to delete review" });
+  }
+});
+
+// ─────────────────────────────────────────────
+// NEWSLETTER SUBSCRIBERS
+// ─────────────────────────────────────────────
+
+// GET /api/admin/newsletter
+router.get("/newsletter", async (req, res) => {
+  try {
+    const subscribers = await prisma.newsletterSubscriber.findMany({
+      orderBy: { createdAt: "desc" },
+      select: { id: true, email: true, createdAt: true },
+    });
+    res.json({ count: subscribers.length, subscribers });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch subscribers" });
   }
 });
 

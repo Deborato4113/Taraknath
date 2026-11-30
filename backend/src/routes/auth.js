@@ -4,6 +4,7 @@ const bcrypt = require("bcryptjs");
 const { prisma } = require("../lib/prisma");
 const firebaseAdmin = require("../lib/firebaseAdmin");
 const { sendPasswordResetEmail } = require("../lib/email");
+const { createFailureLimiter } = require("../lib/rateLimit");
 
 const router = express.Router();
 
@@ -38,6 +39,19 @@ function tooManyRequests(key, max, windowMs) {
   return recent.length > max;
 }
 
+// Brute-force guard for password login: 10 FAILED attempts per email per
+// 15 minutes, then 429 until the window passes. Counted per email (not per
+// IP) because every request arrives from the Next.js server's one address.
+// Successful logins aren't counted, so the real owner isn't locked out by
+// their own correct password; the trade-off is that someone who keeps
+// guessing a victim's email can briefly block that victim's logins too.
+const loginLimiter = createFailureLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyFn: (req) => (req.body?.email ? `login:${String(req.body.email).trim().toLowerCase()}` : null),
+  message: "Too many failed login attempts. Please wait a few minutes, or use 'Forgot password'.",
+});
+
 // Strips the password hash off a user object before it ever leaves this server
 function toSafeUser(user) {
   const { password, ...safe } = user;
@@ -47,7 +61,10 @@ function toSafeUser(user) {
 // POST /api/auth/register — { name, email, password }
 router.post("/register", async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, password } = req.body;
+    // Postgres compares text case-sensitively (MySQL didn't), so always
+    // store and look up emails in lowercase.
+    const email = String(req.body.email || "").trim().toLowerCase();
 
     if (!email || !password) {
       return res.status(400).json({ error: "Email and password are required" });
@@ -77,9 +94,10 @@ router.post("/register", async (req, res) => {
 // POST /api/auth/login — { email, password }
 // Called by NextAuth's Credentials provider on the frontend, not by the
 // browser directly. Returns the user (no password) on success.
-router.post("/login", async (req, res) => {
+router.post("/login", loginLimiter, async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
 
     if (!email || !password) {
       return res.status(400).json({ error: "Email and password are required" });
@@ -130,7 +148,7 @@ router.post("/firebase-login", async (req, res) => {
     // Google-verified sign-in and not just a forged request.
     const decoded = await firebaseAdmin.auth().verifyIdToken(idToken);
 
-    const email = decoded.email;
+    const email = decoded.email ? String(decoded.email).trim().toLowerCase() : decoded.email;
     if (!email) {
       return res.status(400).json({ error: "Google account has no email" });
     }

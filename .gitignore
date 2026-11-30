@@ -3,3 +3,6 @@ node_modules/
 .env
 .env.local
 .env.*.local
+
+.env
+k8s/secrets.env

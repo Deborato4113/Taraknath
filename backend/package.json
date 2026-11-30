@@ -12,7 +12,8 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:seed": "node prisma/seed.js",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "worker": "node src/worker.js"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
@@ -25,11 +26,14 @@
     "express": "^4.19.2",
     "firebase-admin": "^14.4.0",
     "jsonwebtoken": "^9.0.3",
+    "mqtt": "^5.10.1",
     "multer": "^2.4.0",
+    "pdfkit": "^0.20.2",
     "razorpay": "^2.9.8",
     "resend": "^6.28.1"
   },
   "devDependencies": {
+    "aedes": "^0.51.3",
     "jest": "^29.7.0",
     "nodemon": "^3.1.0",
     "prisma": "5.14.0",
