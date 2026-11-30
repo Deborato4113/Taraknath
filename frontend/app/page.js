@@ -7,6 +7,9 @@ import Products from "../components/Products";
 import { VideoSection, CustomersSection } from "../components/Sections";
 import { Divider } from "../components/Atoms";
 import Footer from "../components/Footer";
+import Testimonials from "../components/Testimonials";
+import FaqSection from "../components/FaqSection";
+import RecentlyViewed from "../components/RecentlyViewed";
 
 export default function Home() {
   const productsSectionRef = useRef(null);
@@ -80,6 +83,12 @@ export default function Home() {
       <Divider />
 
       <CustomersSection />
+
+      <Testimonials />
+      <div className="max-w-7xl mx-auto px-5 sm:px-8">
+        <RecentlyViewed />
+      </div>
+      <FaqSection />
 
       <Footer />
     </main>

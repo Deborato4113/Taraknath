@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionUserId } from "../../../lib/cartServer";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+// Server-side calls prefer INTERNAL_API_URL (e.g. http://backend:4000 inside
+// Docker/Kubernetes, where "localhost" is the container itself); the browser
+// keeps using NEXT_PUBLIC_API_URL. Unset → behaves exactly as before.
+const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 const INTERNAL_SECRET = process.env.INTERNAL_API_SECRET;
 
 export const dynamic = "force-dynamic";

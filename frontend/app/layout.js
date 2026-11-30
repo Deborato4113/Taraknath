@@ -4,6 +4,9 @@ import AuthProvider from "../components/AuthProvider";
 import { CartProvider } from "../components/CartContext";
 import { ToastProvider } from "../components/ToastContext";
 import MiniCart from "../components/MiniCart";
+import { CompareProvider } from "../components/CompareContext";
+import CompareBar from "../components/CompareBar";
+import WhatsAppButton from "../components/WhatsAppButton";
 import NavigationProgress from "../components/NavigationProgress";
 
 // Falls back to localhost in dev; set NEXT_PUBLIC_SITE_URL to your real
@@ -51,8 +54,12 @@ export default function RootLayout({ children }) {
         <AuthProvider>
           <ToastProvider>
             <CartProvider>
-              {children}
-              <MiniCart />
+              <CompareProvider>
+                {children}
+                <MiniCart />
+                <CompareBar />
+                <WhatsAppButton />
+              </CompareProvider>
             </CartProvider>
           </ToastProvider>
         </AuthProvider>

@@ -8,6 +8,7 @@ import Header from "./Header";
 import PriceTag from "./PriceTag";
 import StockBadge from "./StockBadge";
 import RatingBadge from "./RatingBadge";
+import CompareButton from "./CompareButton";
 
 const BEARING_ICONS = [ShieldCheck, Wrench, Clock];
 
@@ -101,10 +102,13 @@ function ProductList({ items, category }) {
               </div>
             )}
 
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-widest uppercase text-red-600 group-hover:gap-3 transition-all">
                 View Full Detail <ArrowUpRight size={13} />
               </span>
+              {item.slug && (
+                <CompareButton product={{ slug: item.slug, category, name: item.name, image: item.image }} />
+              )}
             </div>
           </div>
         </Link>

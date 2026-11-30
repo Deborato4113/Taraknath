@@ -1,6 +1,9 @@
 import CredentialsProvider from "next-auth/providers/credentials";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+// Server-side calls prefer INTERNAL_API_URL (e.g. http://backend:4000 inside
+// Docker/Kubernetes, where "localhost" is the container itself); the browser
+// keeps using NEXT_PUBLIC_API_URL. Unset → behaves exactly as before.
+const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
 export const authOptions = {
   // JWT sessions — deliberately no database adapter here. The backend
@@ -31,6 +34,11 @@ export const authOptions = {
             password: credentials.password,
           }),
         });
+
+        // Backend rate limit hit (10 failed attempts / 15 min for this
+        // email). Throwing makes Auth.js hand this message back to the
+        // login page as res.error, instead of the generic bad-password text.
+        if (res.status === 429) throw new Error("TOO_MANY_ATTEMPTS");
 
         if (!res.ok) return null; // wrong password / no such user
 

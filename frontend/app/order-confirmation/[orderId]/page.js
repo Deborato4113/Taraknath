@@ -123,6 +123,14 @@ export default function OrderConfirmationPage({ params }) {
                   Try Payment Again
                 </Link>
               )}
+              {["PAID", "PROCESSING", "SHIPPED", "DELIVERED"].includes(order.status) && (
+                <a
+                  href={`/api/orders/${order.id}/invoice`}
+                  className="inline-flex items-center justify-center gap-2 border border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white transition-colors text-xs font-semibold tracking-widest uppercase px-7 py-4"
+                >
+                  Download Invoice
+                </a>
+              )}
               <Link
                 href="/"
                 className="inline-flex items-center justify-center gap-2 bg-gray-900 hover:bg-red-600 transition-colors text-white text-xs font-semibold tracking-widest uppercase px-7 py-4"

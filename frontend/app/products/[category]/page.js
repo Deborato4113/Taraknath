@@ -16,6 +16,10 @@ const CATEGORY_NAMES = {
 };
 
 export async function generateStaticParams() {
+  // Docker build (NEXT_OUTPUT=standalone): the API isn't reachable while the
+  // image is being built, so skip prerendering — pages are generated on the
+  // first request instead and cached (revalidate: 60). Elsewhere: unchanged.
+  if (process.env.NEXT_OUTPUT === "standalone") return [];
   return Object.keys(CATEGORY_NAMES).map((key) => ({ category: key }));
 }
 

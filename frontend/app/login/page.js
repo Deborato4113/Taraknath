@@ -43,7 +43,11 @@ function LoginPageInner() {
     setLoading(false);
 
     if (res?.error) {
-      setError("Invalid email or password.");
+      setError(
+        res.error === "TOO_MANY_ATTEMPTS"
+          ? "Too many failed attempts. Please wait a few minutes, or use “Forgot password?”."
+          : "Invalid email or password."
+      );
       return;
     }
 

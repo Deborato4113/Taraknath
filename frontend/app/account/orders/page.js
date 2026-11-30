@@ -5,13 +5,21 @@ import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, FileText, XCircle } from "lucide-react";
 import Header from "../../../components/Header";
 import { statusLabel, STATUS_COLORS } from "../../../lib/orderStatus";
+import { useToast } from "../../../components/ToastContext";
+
+// Customers can cancel until the order ships; paid orders get a refund.
+const CANCELLABLE = ["PENDING", "PAID", "PROCESSING"];
+// Only orders that were actually paid have an invoice.
+const INVOICEABLE = ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"];
 
 export default function OrderHistoryPage() {
   const { status } = useSession();
   const router = useRouter();
+  const toast = useToast();
+  const [cancellingId, setCancellingId] = useState(null);
   const [orders, setOrders] = useState(null);
   const [error, setError] = useState("");
   const [reorderingId, setReorderingId] = useState(null);
@@ -49,6 +57,36 @@ export default function OrderHistoryPage() {
     }
 
     router.push("/cart");
+  }
+
+  async function handleCancel(order) {
+    const wasPaid = order.status !== "PENDING";
+    const question = wasPaid
+      ? `Cancel this order? ₹${Number(order.total).toLocaleString("en-IN")} will be refunded to your original payment method (usually within 5–7 business days).`
+      : "Cancel this unpaid order?";
+    if (!window.confirm(question)) return;
+
+    setCancellingId(order.id);
+    try {
+      const res = await fetch(`/api/orders/${order.id}/cancel`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        toast.error(data.error || "Couldn't cancel this order. Please try again.");
+        return;
+      }
+
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status: "CANCELLED" } : o)));
+      toast.success(
+        data.refunded
+          ? "Order cancelled. Your refund is on its way."
+          : "Order cancelled."
+      );
+    } catch {
+      toast.error("Couldn't reach the server. Please try again.");
+    } finally {
+      setCancellingId(null);
+    }
   }
 
   return (
@@ -112,6 +150,28 @@ export default function OrderHistoryPage() {
                     </button>
                   </div>
                 </div>
+                {(INVOICEABLE.includes(order.status) || CANCELLABLE.includes(order.status)) && (
+                  <div className="flex items-center gap-5 mt-3 pt-3 border-t border-gray-100">
+                    {INVOICEABLE.includes(order.status) && (
+                      <a
+                        href={`/api/orders/${order.id}/invoice`}
+                        className="flex items-center gap-1.5 text-xs font-semibold text-blue-800 hover:text-blue-900"
+                      >
+                        <FileText size={13} /> Invoice (PDF)
+                      </a>
+                    )}
+                    {CANCELLABLE.includes(order.status) && (
+                      <button
+                        onClick={() => handleCancel(order)}
+                        disabled={cancellingId === order.id}
+                        className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-red-600 disabled:opacity-50"
+                      >
+                        <XCircle size={13} />
+                        {cancellingId === order.id ? "Cancelling…" : "Cancel order"}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {reorderMsg[order.id] && (
                   <p className="text-xs text-gray-500 mt-2">{reorderMsg[order.id]}</p>
                 )}

@@ -2,12 +2,20 @@
 // route file needed. Runs at request time (not build time), so it always
 // reflects whatever products/categories currently exist in the database.
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+// Server-side calls prefer INTERNAL_API_URL (e.g. http://backend:4000 inside
+// Docker/Kubernetes, where "localhost" is the container itself); the browser
+// keeps using NEXT_PUBLIC_API_URL. Unset → behaves exactly as before.
+const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+
+// Build the sitemap per request so products added after the build (or a
+// build done without the API reachable, as in Docker) are still listed.
+export const dynamic = "force-dynamic";
 
 export default async function sitemap() {
   const staticPages = [
     { url: `${SITE_URL}/`, changeFrequency: "weekly", priority: 1 },
     { url: `${SITE_URL}/products`, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE_URL}/faq`, changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/contact`, changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/shipping-policy`, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/returns-policy`, changeFrequency: "yearly", priority: 0.2 },

@@ -9,6 +9,7 @@ import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
 import { useCart } from "../../components/CartContext";
 import Header from "../../components/Header";
+import { isValidGstin, normalizeGstin } from "../../lib/gstin";
 
 export default function CheckoutPage() {
   const { data: session, status } = useSession();
@@ -25,6 +26,11 @@ export default function CheckoutPage() {
   });
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
+
+  // Optional B2B details — only sent when the box is ticked
+  const [wantsGstInvoice, setWantsGstInvoice] = useState(false);
+  const [billingName, setBillingName] = useState("");
+  const [gstin, setGstin] = useState("");
 
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState(null); // { code, discount, message }
@@ -79,6 +85,20 @@ export default function CheckoutPage() {
   async function handlePlaceOrder(e) {
     e.preventDefault();
     setError("");
+
+    // Check the GSTIN here so a typo is caught before an order (and a
+    // payment popup) exists. The server checks it again.
+    if (wantsGstInvoice) {
+      if (!billingName.trim()) {
+        setError("Please enter the business name for the GST invoice.");
+        return;
+      }
+      if (!isValidGstin(gstin)) {
+        setError("That GSTIN doesn't look right. It should be 15 characters, like 27AAPFU0939F1ZV.");
+        return;
+      }
+    }
+
     setPlacing(true);
 
     try {
@@ -87,7 +107,13 @@ export default function CheckoutPage() {
       const createRes = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address, couponCode: coupon?.code || undefined }),
+        body: JSON.stringify({
+          address,
+          couponCode: coupon?.code || undefined,
+          ...(wantsGstInvoice
+            ? { gstin: normalizeGstin(gstin), billingName: billingName.trim() }
+            : {}),
+        }),
       });
       const orderData = await createRes.json();
 
@@ -304,6 +330,44 @@ export default function CheckoutPage() {
                     onChange={(e) => updateField("phone", e.target.value)}
                     className="w-full border border-gray-300 px-4 py-3 text-sm focus:outline-none focus:border-blue-800"
                   />
+                </div>
+
+                {/* GST invoice (optional) */}
+                <div className="border border-gray-200 px-4 py-3">
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={wantsGstInvoice}
+                      onChange={(e) => setWantsGstInvoice(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-blue-800"
+                    />
+                    <span className="text-sm text-gray-700">
+                      <span className="font-semibold text-gray-900">I need a GST invoice</span>
+                      <span className="block text-xs text-gray-500 mt-0.5">
+                        For business purchases — your GSTIN and business name will appear on the invoice.
+                      </span>
+                    </span>
+                  </label>
+
+                  {wantsGstInvoice && (
+                    <div className="grid sm:grid-cols-2 gap-4 mt-4">
+                      <input
+                        placeholder="Business name"
+                        value={billingName}
+                        maxLength={150}
+                        onChange={(e) => setBillingName(e.target.value)}
+                        className="w-full border border-gray-300 px-4 py-3 text-sm focus:outline-none focus:border-blue-800"
+                      />
+                      <input
+                        placeholder="GSTIN (15 characters)"
+                        value={gstin}
+                        maxLength={15}
+                        autoCapitalize="characters"
+                        onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                        className="w-full border border-gray-300 px-4 py-3 text-sm uppercase mono focus:outline-none focus:border-blue-800"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {error && <p className="text-red-600 text-sm">{error}</p>}

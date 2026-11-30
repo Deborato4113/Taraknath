@@ -10,6 +10,8 @@ const LINKS = [
   { href: "/admin/orders", label: "Orders" },
   { href: "/admin/quotes", label: "Quotes" },
   { href: "/admin/coupons", label: "Coupons" },
+  { href: "/admin/reviews", label: "Reviews" },
+  { href: "/admin/subscribers", label: "Subscribers" },
 ];
 
 export default function AdminNav() {
@@ -23,7 +25,7 @@ export default function AdminNav() {
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden sm:flex items-center gap-6 mono text-[11px] tracking-widest uppercase">
+        <nav className="hidden lg:flex items-center gap-6 mono text-[11px] tracking-widest uppercase">
           {LINKS.map((l) => (
             <Link key={l.href} href={l.href} className="hover:text-red-400">{l.label}</Link>
           ))}
@@ -33,7 +35,7 @@ export default function AdminNav() {
         {/* Mobile menu button */}
         <button
           onClick={() => setOpen((o) => !o)}
-          className="sm:hidden text-white"
+          className="lg:hidden text-white"
           aria-label={open ? "Close menu" : "Open menu"}
         >
           {open ? <X size={22} /> : <Menu size={22} />}
@@ -41,7 +43,7 @@ export default function AdminNav() {
       </div>
 
       {/* Mobile menu */}
-      <div className={`sm:hidden overflow-hidden transition-all duration-200 ${open ? "max-h-60" : "max-h-0"}`}>
+      <div className={`lg:hidden overflow-hidden transition-all duration-200 ${open ? "max-h-[28rem]" : "max-h-0"}`}>
         <nav className="flex flex-col border-t border-gray-800 mono text-xs tracking-widest uppercase">
           {LINKS.map((l) => (
             <Link

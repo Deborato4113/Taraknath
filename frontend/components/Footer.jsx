@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import NewsletterSignup from "./NewsletterSignup";
 import { Linkedin, Facebook, Instagram, Mail, Phone, MapPin } from "lucide-react";
 
 const SERVICE_LINKS = [
@@ -16,6 +17,8 @@ const COMPANY_LINKS = [
   { label: "Products", href: "/#products" },
   { label: "Services", href: "/#services" },
   { label: "Track Order", href: "/track-order" },
+  { label: "FAQ", href: "/faq" },
+  { label: "Compare Products", href: "/compare" },
   { label: "Contact", href: "/contact" },
 ];
 
@@ -94,6 +97,13 @@ export default function Footer() {
               </span>
             </li>
           </ul>
+        </div>
+      </div>
+
+      {/* Newsletter */}
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 pb-12">
+        <div className="border-t border-gray-800 pt-10">
+          <NewsletterSignup />
         </div>
       </div>
 

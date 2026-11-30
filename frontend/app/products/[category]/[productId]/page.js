@@ -2,6 +2,9 @@ import ProductDetailPage from "../../../../components/ProductDetailPage";
 import { BEARING_SERVICES } from "../../../../lib/data";
 import { getCategory, getProductBySlug } from "../../../../lib/api";
 import { notFound } from "next/navigation";
+import { productJsonLd, breadcrumbJsonLd, safeJson } from "../../../../lib/jsonLd";
+
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
 
 const CATEGORY_NAMES = {
   shipyard: "Shipyard Products",
@@ -19,6 +22,10 @@ const CATEGORY_NAMES = {
 // param key, so we keep reading params.productId here to avoid a rename.
 
 export async function generateStaticParams() {
+  // Docker build (NEXT_OUTPUT=standalone): the API isn't reachable while the
+  // image is being built, so skip prerendering — pages are generated on the
+  // first request instead and cached (revalidate: 60). Elsewhere: unchanged.
+  if (process.env.NEXT_OUTPUT === "standalone") return [];
   // Only pre-building the DB-backed categories here; the "bearing" category
   // is a services page, not individual product detail pages.
   const categories = Object.keys(CATEGORY_NAMES).filter((c) => c !== "bearing");
@@ -85,14 +92,30 @@ export default async function Page({ params }) {
   // product list in hand (used for prev/next above), so no extra fetch.
   const relatedItems = items.filter((p) => p.slug !== slug && p.isBuyable).slice(0, 4);
 
+  // Structured data for search engines (price, availability, star rating)
+  const pageUrl = `${SITE_URL}/products/${category}/${slug}`;
+  const structuredData = [
+    productJsonLd({ product, categoryName: CATEGORY_NAMES[category], pageUrl, siteUrl: SITE_URL }),
+    breadcrumbJsonLd([
+      { name: "Home", url: `${SITE_URL}/` },
+      { name: CATEGORY_NAMES[category], url: `${SITE_URL}/products/${category}` },
+      { name: product.name, url: pageUrl },
+    ]),
+  ];
+
   return (
-    <ProductDetailPage
-      item={product}
-      category={category}
-      categoryName={CATEGORY_NAMES[category]}
-      prevSlug={prevSlug}
-      nextSlug={nextSlug}
-      relatedItems={relatedItems}
-    />
+    <>
+      {structuredData.map((d, i) => (
+        <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(d) }} />
+      ))}
+      <ProductDetailPage
+        item={product}
+        category={category}
+        categoryName={CATEGORY_NAMES[category]}
+        prevSlug={prevSlug}
+        nextSlug={nextSlug}
+        relatedItems={relatedItems}
+      />
+    </>
   );
 }

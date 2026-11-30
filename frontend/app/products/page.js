@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -10,9 +10,14 @@ import Header from "../../components/Header";
 import PriceTag from "../../components/PriceTag";
 import StockBadge from "../../components/StockBadge";
 import RatingBadge from "../../components/RatingBadge";
+import CompareButton from "../../components/CompareButton";
 import { ProductGridSkeleton } from "../../components/Skeleton";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+
+// Products are fetched a page at a time — the first page on load / filter
+// change, then more on demand via "Load more".
+const PAGE_SIZE = 12;
 
 const SORT_OPTIONS = [
   { value: "", label: "Featured" },
@@ -37,7 +42,11 @@ function ProductsSearchInner() {
 
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
+  const loadMoreAbort = useRef(null);
 
   const [query, setQuery] = useState(urlQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
@@ -71,9 +80,9 @@ function ProductsSearchInner() {
     return () => clearTimeout(timer);
   }, [query]);
 
-  // Re-fetch whenever any filter changes (the debounced query, not the
-  // raw one, is what's in this dependency list).
-  useEffect(() => {
+  // Filters as a query string (without paging) — shared by the first-page
+  // fetch and "Load more" so both always ask for the same thing.
+  function filterParams() {
     const params = new URLSearchParams();
     if (debouncedQuery) params.set("q", debouncedQuery);
     if (category) params.set("category", category);
@@ -81,16 +90,64 @@ function ProductsSearchInner() {
     if (maxPrice) params.set("maxPrice", maxPrice);
     if (inStock) params.set("inStock", "true");
     if (sort) params.set("sort", sort);
+    params.set("pageSize", String(PAGE_SIZE));
+    return params;
+  }
+
+  // Re-fetch page 1 whenever any filter changes (the debounced query, not
+  // the raw one, is what's in this dependency list). The AbortController
+  // drops a slow, outdated response if the filters change again meanwhile.
+  useEffect(() => {
+    const controller = new AbortController();
+    loadMoreAbort.current?.abort();
+
+    const params = filterParams();
+    params.set("page", "1");
 
     setProducts(null);
-    fetch(`${API_URL}/api/products?${params.toString()}`)
+    setError("");
+    setPage(1);
+    fetch(`${API_URL}/api/products?${params.toString()}`, { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
         if (data.error) return setError(data.error);
-        setProducts(data);
+        setProducts(data.items);
+        setTotal(data.total);
       })
-      .catch(() => setError("Failed to load products"));
+      .catch((err) => {
+        if (err.name !== "AbortError") setError("Failed to load products");
+      });
+
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery, category, minPrice, maxPrice, inStock, sort]);
+
+  async function handleLoadMore() {
+    const controller = new AbortController();
+    loadMoreAbort.current = controller;
+
+    const params = filterParams();
+    params.set("page", String(page + 1));
+
+    setLoadingMore(true);
+    try {
+      const res = await fetch(`${API_URL}/api/products?${params.toString()}`, { signal: controller.signal });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      // De-duplicate by id in case a product was added/removed between pages
+      setProducts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...data.items.filter((p) => !seen.has(p.id))];
+      });
+      setTotal(data.total);
+      setPage(data.page);
+    } catch (err) {
+      if (err.name !== "AbortError") setError("Couldn't load more products. Please try again.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const inputClass = "w-full border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:border-blue-800";
   const labelClass = "block mono text-[10px] font-semibold tracking-widest uppercase text-gray-500 mb-1.5";
@@ -208,7 +265,9 @@ function ProductsSearchInner() {
               <p className="text-sm text-gray-500">No products match your search.</p>
             ) : (
               <>
-                <p className="text-sm text-gray-500 mb-6">{products.length} result(s)</p>
+                <p className="text-sm text-gray-500 mb-6">
+                  Showing {products.length} of {total} result{total === 1 ? "" : "s"}
+                </p>
                 <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-6">
                   {products.map((p) => (
                     <Link
@@ -249,10 +308,26 @@ function ProductsSearchInner() {
                           )}
                         </div>
                         <StockBadge stock={p.stock} isBuyable={p.isBuyable} className="mt-1.5" />
+                        <CompareButton
+                          className="mt-2.5"
+                          product={{ slug: p.slug, category: p.category.slug, name: p.name, image: p.images?.[0]?.url }}
+                        />
                       </div>
                     </Link>
                   ))}
                 </div>
+
+                {products.length < total && (
+                  <div className="text-center mt-10">
+                    <button
+                      onClick={handleLoadMore}
+                      disabled={loadingMore}
+                      className="inline-flex items-center justify-center border border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white disabled:opacity-60 transition-colors text-xs font-semibold tracking-widest uppercase px-8 py-4"
+                    >
+                      {loadingMore ? "Loading…" : `Load more (${total - products.length} left)`}
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </div>

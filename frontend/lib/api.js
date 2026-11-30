@@ -4,13 +4,17 @@
 // {name, tag, desc, image, images, slug} shape the existing UI components
 // were built around, so components didn't need to change.
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+// Server-side calls prefer INTERNAL_API_URL (e.g. http://backend:4000 inside
+// Docker/Kubernetes, where "localhost" is the container itself); the browser
+// keeps using NEXT_PUBLIC_API_URL. Unset → behaves exactly as before.
+const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
 export function adaptProduct(p) {
   const urls = (p.images || []).map((img) => img.url);
   return {
     id: p.id, // needed for cart operations — Add to Cart posts this, not the slug
     slug: p.slug,
+    sku: p.sku ?? null, // used for the product's structured data (JSON-LD)
     name: p.name,
     tag: p.tag,
     desc: p.description,

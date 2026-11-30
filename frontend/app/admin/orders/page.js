@@ -24,10 +24,25 @@ export default function AdminOrdersPage() {
   const [error, setError] = useState("");
   const [updatingId, setUpdatingId] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
+  const [exportStatus, setExportStatus] = useState("");
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
 
   useEffect(() => {
     load();
   }, []);
+
+  // A plain link would work too, but building it here keeps the filters in
+  // one place. The browser downloads the file (Content-Disposition:
+  // attachment) without navigating away from this page.
+  const exportHref = (() => {
+    const params = new URLSearchParams();
+    if (exportStatus) params.set("status", exportStatus);
+    if (exportFrom) params.set("from", exportFrom);
+    if (exportTo) params.set("to", exportTo);
+    const qs = params.toString();
+    return `/api/admin/orders/export${qs ? `?${qs}` : ""}`;
+  })();
 
   async function load() {
     const res = await fetch("/api/admin/orders");
@@ -66,6 +81,47 @@ export default function AdminOrdersPage() {
       </h1>
 
       {error && <p className="text-sm text-red-600 mb-4">{error}</p>}
+
+      {/* CSV export */}
+      <div className="bg-white border border-gray-200 px-4 py-3 mb-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label className="block mono text-[10px] font-semibold tracking-widest uppercase text-gray-500 mb-1">Status</label>
+          <select
+            value={exportStatus}
+            onChange={(e) => setExportStatus(e.target.value)}
+            className="border border-gray-300 text-xs px-2 py-2 focus:outline-none focus:border-blue-800"
+          >
+            <option value="">All</option>
+            {["PENDING", "PAID", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"].map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block mono text-[10px] font-semibold tracking-widest uppercase text-gray-500 mb-1">From</label>
+          <input
+            type="date"
+            value={exportFrom}
+            onChange={(e) => setExportFrom(e.target.value)}
+            className="border border-gray-300 text-xs px-2 py-1.5 focus:outline-none focus:border-blue-800"
+          />
+        </div>
+        <div>
+          <label className="block mono text-[10px] font-semibold tracking-widest uppercase text-gray-500 mb-1">To</label>
+          <input
+            type="date"
+            value={exportTo}
+            onChange={(e) => setExportTo(e.target.value)}
+            className="border border-gray-300 text-xs px-2 py-1.5 focus:outline-none focus:border-blue-800"
+          />
+        </div>
+        <a
+          href={exportHref}
+          className="inline-block bg-gray-900 hover:bg-red-600 transition-colors text-white text-xs font-semibold tracking-widest uppercase px-5 py-2.5"
+        >
+          Export CSV
+        </a>
+      </div>
 
       {!orders ? (
         <p className="text-sm text-gray-500">Loading…</p>
@@ -159,6 +215,17 @@ export default function AdminOrdersPage() {
                         Contact
                       </p>
                       <p className="text-gray-700">{order.user?.email}</p>
+                      {order.gstin && (
+                        <>
+                          <p className="mono text-[10px] font-semibold tracking-widest uppercase text-gray-500 mt-4 mb-1">
+                            GST Invoice Details
+                          </p>
+                          <p className="text-gray-700">
+                            {order.billingName ? `${order.billingName} · ` : ""}
+                            <span className="mono">{order.gstin}</span>
+                          </p>
+                        </>
+                      )}
                       {order.payment && (
                         <>
                           <p className="mono text-[10px] font-semibold tracking-widest uppercase text-gray-500 mt-4 mb-1">

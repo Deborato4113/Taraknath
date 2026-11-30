@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, ChevronLeft, ChevronRight, ShoppingCart, Minus, Plus } from "lucide-react";
@@ -16,6 +16,9 @@ import StarRating from "./StarRating";
 import PriceTag, { discountPercent } from "./PriceTag";
 import StockBadge from "./StockBadge";
 import { useToast } from "./ToastContext";
+import CompareButton from "./CompareButton";
+import RecentlyViewed from "./RecentlyViewed";
+import { recordRecentlyViewed } from "../lib/recentlyViewed";
 
 export default function ProductDetailPage({ item, category, categoryName, prevSlug, nextSlug, relatedItems }) {
   const thumbs = item.images?.length ? item.images : item.image ? [item.image] : [];
@@ -43,6 +46,35 @@ export default function ProductDetailPage({ item, category, categoryName, prevSl
   const hasStockInfo = typeof item.stock === "number";
   const outOfStock = hasStockInfo && item.stock < 1;
   const atMaxQty = hasStockInfo && cartLine && cartLine.quantity >= item.stock;
+
+  // Remember this product for the "Recently viewed" row (this browser only)
+  useEffect(() => {
+    recordRecentlyViewed({
+      slug: item.slug,
+      category,
+      name: item.name,
+      image: thumbs[0] || null,
+      price: item.price ?? null,
+      mrp: item.mrp ?? null,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.slug]);
+
+  // Phone-only sticky "Add to cart" bar. It appears once the real buttons
+  // have scrolled off the TOP of the screen (not while they're still below
+  // the fold), and disappears again when they come back into view.
+  const actionsRef = useRef(null);
+  const [showStickyBar, setShowStickyBar] = useState(false);
+  useEffect(() => {
+    const el = actionsRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setShowStickyBar(!entry.isIntersecting && entry.boundingClientRect.top < 0),
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [item.isBuyable]);
 
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -304,7 +336,7 @@ export default function ProductDetailPage({ item, category, categoryName, prevSl
             {item.isBuyable && <PincodeDeliveryEstimate />}
 
             {item.isBuyable && (
-              <div className="flex flex-wrap items-center gap-3 mb-3">
+              <div ref={actionsRef} className="flex flex-wrap items-center gap-3 mb-3">
                 {outOfStock ? (
                   <button
                     disabled
@@ -391,6 +423,11 @@ export default function ProductDetailPage({ item, category, categoryName, prevSl
               )}
             </div>
 
+            <CompareButton
+              product={{ slug: item.slug, category, name: item.name, image: thumbs[0] || null }}
+              className="mt-5"
+            />
+
             {/* Prev / Next navigation */}
             <div className="flex gap-3 mt-6 pt-6 border-t border-gray-100">
               {prevSlug ? (
@@ -417,7 +454,77 @@ export default function ProductDetailPage({ item, category, categoryName, prevSl
         <ReviewsSection productId={item.id} />
 
         <RelatedProducts title="You May Also Like" items={relatedItems} categorySlug={category} />
+
+        <RecentlyViewed excludeSlug={item.slug} />
       </div>
+
+      {/* Sticky add-to-cart bar — phones only */}
+      {item.isBuyable && (
+        <>
+          <div className="h-16 md:hidden" aria-hidden="true" />
+          <div
+            className={`md:hidden fixed inset-x-0 bottom-0 z-40 bg-white border-t border-gray-200 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-3 transition-transform duration-200 ${
+              showStickyBar ? "translate-y-0" : "translate-y-full pointer-events-none"
+            }`}
+            aria-hidden={!showStickyBar}
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] text-gray-500 truncate">{item.name}</p>
+              <PriceTag price={item.price} mrp={item.mrp} size="sm" />
+            </div>
+
+            {outOfStock ? (
+              <span className="bg-gray-200 text-gray-500 text-xs font-semibold tracking-widest uppercase px-5 py-3">
+                Out of Stock
+              </span>
+            ) : cartLine && !added ? (
+              <div className="inline-flex items-stretch border border-blue-800">
+                <button
+                  onClick={() => changeQty(-1)}
+                  disabled={updatingQty}
+                  tabIndex={showStickyBar ? 0 : -1}
+                  className="w-10 flex items-center justify-center text-blue-800 hover:bg-blue-50 disabled:opacity-50"
+                  aria-label={cartLine.quantity === 1 ? "Remove from cart" : "Decrease quantity"}
+                >
+                  <Minus size={15} />
+                </button>
+                <span className="min-w-[2.5rem] px-2 flex items-center justify-center border-x border-blue-800 text-sm font-bold text-gray-900">
+                  {cartLine.quantity}
+                </span>
+                <button
+                  onClick={() => changeQty(1)}
+                  disabled={updatingQty || atMaxQty}
+                  tabIndex={showStickyBar ? 0 : -1}
+                  className="w-10 flex items-center justify-center text-blue-800 hover:bg-blue-50 disabled:opacity-40"
+                  aria-label="Increase quantity"
+                >
+                  <Plus size={15} />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={added ? undefined : handleAddToCart}
+                disabled={adding}
+                tabIndex={showStickyBar ? 0 : -1}
+                className="inline-flex items-center justify-center gap-2 bg-blue-800 hover:bg-blue-900 disabled:opacity-60 transition-colors text-white text-xs font-semibold tracking-widest uppercase px-5 py-3"
+              >
+                <ShoppingCart size={14} />
+                {added ? "Added ✓" : adding ? "Adding..." : "Add to Cart"}
+              </button>
+            )}
+
+            {cartLine && (
+              <Link
+                href="/cart"
+                tabIndex={showStickyBar ? 0 : -1}
+                className="text-xs font-semibold tracking-widest uppercase text-blue-800 whitespace-nowrap"
+              >
+                Cart →
+              </Link>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
