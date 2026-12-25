@@ -1,10 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { signInWithPopup } from "firebase/auth";
-import { firebaseAuth, googleProvider } from "../lib/firebaseClient";
+
+// Firebase is loaded only once this button is actually on screen. With a
+// normal import, Next.js prefetching the /login link was enough to start
+// Firebase (and its Google iframe) on every other page too.
+function loadFirebase() {
+  return Promise.all([import("firebase/auth"), import("../lib/firebaseClient")]);
+}
 
 // Drop this on /login or /signup. Clicking it:
 // 1. Opens Firebase's Google account picker (a popup)
@@ -20,11 +25,18 @@ export default function GoogleSignInButton({ onError, callbackUrl = "/" }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
+  // Fetch it ahead of the click, so the popup opens straight away and the
+  // browser doesn't treat it as an unrequested popup.
+  useEffect(() => {
+    loadFirebase().catch(() => {}); // retried on click
+  }, []);
+
   async function handleClick() {
     setLoading(true);
     onError?.("");
 
     try {
+      const [{ signInWithPopup }, { firebaseAuth, googleProvider }] = await loadFirebase();
       const result = await signInWithPopup(firebaseAuth, googleProvider);
       const idToken = await result.user.getIdToken();
 

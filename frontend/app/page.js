@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import Image from "next/image";
 import Header from "../components/Header";
 import Hero from "../components/Hero";
 import Products from "../components/Products";
@@ -57,14 +58,21 @@ export default function Home() {
               ].map(([val, label]) => (
                 <div key={label} className="border-l-2 border-red-600 pl-4">
                   <p className="text-lg font-bold heading-font text-gray-900">{val}</p>
-                  <p className="mono text-[10px] text-gray-400 tracking-wide uppercase mt-0.5">{label}</p>
+                  <p className="mono text-[10px] text-gray-500 tracking-wide uppercase mt-0.5">{label}</p>
                 </div>
               ))}
             </div>
           </div>
-         <div className="bg-gray-100 border border-gray-200 aspect-video flex items-center justify-center overflow-hidden">
-  <img src="/TEW-works.png" alt="About Us" className="object-cover h-full w-full" />
-</div>
+          <div className="bg-gray-100 border border-gray-200 aspect-video flex items-center justify-center overflow-hidden">
+            <Image
+              src="/TEW-works.jpg"
+              alt="Heavy deck machinery on the workshop floor at Taraknath Engineering Works"
+              width={1200}
+              height={800}
+              sizes="(min-width: 1280px) 568px, (min-width: 1024px) 45vw, 92vw"
+              className="object-cover h-full w-full"
+            />
+          </div>
         </div>
       </section>
 

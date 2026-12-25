@@ -1,4 +1,5 @@
 import "./globals.css";
+import { preload } from "react-dom";
 import { Suspense } from "react";
 import AuthProvider from "../components/AuthProvider";
 import { CartProvider } from "../components/CartContext";
@@ -36,15 +37,27 @@ export const metadata = {
     siteName: "Taraknath Engineering Works",
     type: "website",
     locale: "en_IN",
-    images: ["/TEW-works.png"],
+    images: ["/TEW-works.jpg"],
   },
   twitter: {
     card: "summary_large_image",
-    images: ["/TEW-works.png"],
+    images: ["/TEW-works.jpg"],
   },
 };
 
+// The fonts used at the top of every page, fetched early so text doesn't
+// change shape (and move the layout) after it first appears.
+const PRELOAD_FONTS = [
+  "/fonts/inter-latin.woff2",
+  "/fonts/oswald-latin.woff2",
+  "/fonts/jetbrains-mono-latin.woff2",
+];
+
 export default function RootLayout({ children }) {
+  PRELOAD_FONTS.forEach((href) =>
+    preload(href, { as: "font", type: "font/woff2", crossOrigin: "anonymous" })
+  );
+
   return (
     <html lang="en" suppressHydrationWarning>
       <body>

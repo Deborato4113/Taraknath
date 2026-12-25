@@ -37,7 +37,7 @@ export default function Footer() {
               <span className="block font-bold tracking-wide text-sm heading-font uppercase">
                 Taraknath Engineering
               </span>
-              <span className="block text-[10px] text-gray-500 mono tracking-widest">
+              <span className="block text-[10px] text-gray-400 mono tracking-widest">
                 ISO 9001:2015 CERTIFIED
               </span>
             </div>
@@ -50,7 +50,7 @@ export default function Footer() {
 
         {/* Services */}
         <div>
-          <h4 className="text-sm font-bold heading-font uppercase mb-5">Products</h4>
+          <h2 className="text-sm font-bold heading-font uppercase mb-5">Products</h2>
           <ul className="space-y-3">
             {SERVICE_LINKS.map(({ label, href }) => (
               <li key={label}>
@@ -64,7 +64,7 @@ export default function Footer() {
 
         {/* Company */}
         <div>
-          <h4 className="text-sm font-bold heading-font uppercase mb-5">Company</h4>
+          <h2 className="text-sm font-bold heading-font uppercase mb-5">Company</h2>
           <ul className="space-y-3">
             {COMPANY_LINKS.map(({ label, href }) => (
               <li key={label}>
@@ -78,7 +78,7 @@ export default function Footer() {
 
         {/* Contact */}
         <div>
-          <h4 className="text-sm font-bold heading-font uppercase mb-5">Contact</h4>
+          <h2 className="text-sm font-bold heading-font uppercase mb-5">Contact</h2>
           <ul className="space-y-4">
             <li className="flex items-start gap-3">
               <Phone size={15} className="text-red-500 flex-shrink-0 mt-0.5" />
@@ -128,7 +128,7 @@ export default function Footer() {
 
       {/* Bottom bar */}
       <div className="border-t border-gray-800">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-5 flex flex-col sm:flex-row justify-between items-center text-xs text-gray-500 gap-2 mono">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-5 flex flex-col sm:flex-row justify-between items-center text-xs text-gray-400 gap-2 mono">
           <span>© 2026 Taraknath Engineering Works. All Rights Reserved.</span>
           <div className="flex flex-wrap justify-center gap-x-5 gap-y-1">
             <Link href="/privacy-policy" className="hover:text-red-500 transition-colors">Privacy Policy</Link>

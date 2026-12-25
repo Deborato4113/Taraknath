@@ -62,7 +62,7 @@ export default function Hero({ onExplore }) {
       <div className="relative max-w-7xl mx-auto px-5 sm:px-8 py-20 sm:py-28 lg:py-36">
         <div className="flex items-center gap-2 mb-3">
           <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse-dot" />
-          <Eyebrow className="!mb-0 text-red-500">
+          <Eyebrow className="!mb-0 !text-red-500">
             Kolkata, West Bengal · Decades of Shipyard Engineering
           </Eyebrow>
         </div>

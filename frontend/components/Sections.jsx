@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { Play, MapPin, Phone, Mail, Send, X } from "lucide-react";
 import { Eyebrow, Reveal } from "./Atoms";
 
@@ -89,7 +90,7 @@ export function VideoSection() {
       <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-red-600/50 to-transparent" aria-hidden="true" />
       <div className="relative max-w-7xl mx-auto px-5 sm:px-8 py-20 sm:py-28 text-center">
         <Reveal>
-          <Eyebrow className="flex justify-center">On The Floor</Eyebrow>
+          <Eyebrow className="flex justify-center !text-red-500">On The Floor</Eyebrow>
           <h2 className="text-2xl sm:text-3xl font-bold mb-9 heading-font uppercase">
             Watch Our Work
           </h2>
@@ -171,11 +172,13 @@ export function CustomersSection() {
           onMouseLeave={() => setPaused(false)}
         >
           {logos.map((customer, i) => {
-            const CardWrapper = ({ children }) => customer.url ? (
+            // A plain function, not a component: a component defined in here
+            // would be new on every render and reload each logo on hover.
+            const wrapCard = (children) => customer.url ? (
               <a href={customer.url} target="_blank" rel="noopener noreferrer" title={customer.name}>
                 {children}
               </a>
-            ) : <>{children}</>;
+            ) : children;
 
        return (
   <div
@@ -184,7 +187,7 @@ export function CustomersSection() {
     onMouseEnter={() => setHoveredIdx(i)}
     onMouseLeave={() => setHoveredIdx(null)}
   >
-    <CardWrapper>
+    {wrapCard(
       <>
         <div
           className="flex flex-col items-center justify-center transition-all duration-300"
@@ -198,13 +201,16 @@ export function CustomersSection() {
           }}
         >
           {customer.logo ? (
-            <img
+            <Image
               src={customer.logo}
               alt={customer.short}
+              width={480}
+              height={320}
+              sizes="162px"
               className="object-contain transition-all duration-300"
               style={{
-                maxHeight: "108px",
-                maxWidth: "95%",
+                width: "162px",
+                height: "108px",
                 filter:
                   hoveredIdx === i
                     ? "grayscale(0%) drop-shadow(0 8px 16px rgba(0,0,0,0.12))"
@@ -215,7 +221,7 @@ export function CustomersSection() {
             <p
               className="font-bold text-center leading-snug transition-all duration-300 heading-font uppercase text-base"
               style={{
-                color: hoveredIdx === i ? "#111827" : "#9ca3af",
+                color: hoveredIdx === i ? "#111827" : "#6b7280",
               }}
             >
               {customer.short}
@@ -235,7 +241,7 @@ export function CustomersSection() {
           {customer.url ? `↗ ${customer.short}` : customer.short}
         </div>
       </>
-    </CardWrapper>
+    )}
   </div>
 );
 })}

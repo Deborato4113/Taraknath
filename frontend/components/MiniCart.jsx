@@ -62,7 +62,7 @@ export default function MiniCart() {
       />
 
       {/* Panel */}
-      <aside
+      <div
         role="dialog"
         aria-modal="true"
         aria-label="Shopping cart"
@@ -191,7 +191,7 @@ export default function MiniCart() {
             </div>
           </>
         )}
-      </aside>
+      </div>
     </div>
   );
 }

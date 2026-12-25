@@ -92,7 +92,7 @@ export default function Header() {
             <span className="block font-bold text-gray-900 tracking-wide text-sm md:text-[15px] heading-font uppercase">
               Taraknath Engineering Works
             </span>
-            <span className="block text-[10px] text-gray-400 mono tracking-widest">
+            <span className="block text-[10px] text-gray-500 mono tracking-widest">
               ISO 9001:2015 CERTIFIED
             </span>
           </div>
