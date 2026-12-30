@@ -24,7 +24,7 @@ const CATEGORY_NAMES: Record<CategorySlug, string> = {
 // param key, so we keep reading params.productId here to avoid a rename.
 
 interface PageProps {
-  params: { category: string; productId: string };
+  params: Promise<{ category: string; productId: string }>;
 }
 
 // Checks that the category in the web address is one we have.
@@ -40,7 +40,7 @@ export async function generateStaticParams() {
   // Only pre-building the DB-backed categories here; the "bearing" category
   // is a services page, not individual product detail pages.
   const categories = Object.keys(CATEGORY_NAMES).filter((c) => c !== "bearing");
-  const params: PageProps["params"][] = [];
+  const params: { category: string; productId: string }[] = [];
   for (const category of categories) {
     const data = await getCategory(category);
     if (!data) continue;
@@ -52,13 +52,14 @@ export async function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  if (params.category === "bearing") return {};
-  const product = await getProductBySlug(params.productId);
+  const { category, productId } = await params;
+  if (category === "bearing") return {};
+  const product = await getProductBySlug(productId);
   if (!product) return {};
 
   const title = product.name;
   const description = product.desc;
-  const url = `/products/${params.category}/${params.productId}`;
+  const url = `/products/${category}/${productId}`;
 
   return {
     title,
@@ -81,7 +82,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function Page({ params }: PageProps) {
-  const { category, productId: slug } = params;
+  const { category, productId: slug } = await params;
   if (!isCategory(category) || category === "bearing") notFound();
 
   const [product, categoryData] = await Promise.all([

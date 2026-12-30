@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { CheckCircle2, Clock, XCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Header from "../../../components/Header";
@@ -47,19 +48,20 @@ const STATUS_DISPLAY: Partial<Record<OrderStatus, StatusDisplay>> = {
   // same "confirmed" display for all of them.
 };
 
-export default function OrderConfirmationPage({ params }: { params: { orderId: string } }) {
+export default function OrderConfirmationPage() {
+  const { orderId } = useParams<{ orderId: string }>();
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`/api/orders/${params.orderId}`)
+    fetch(`/api/orders/${orderId}`)
       .then((res) => res.json())
       .then((data: ApiResponse<OrderDetail>) => {
         if (data.error) setError(data.error);
         else setOrder(data);
       })
       .catch(() => setError("Could not load order details."));
-  }, [params.orderId]);
+  }, [orderId]);
 
   const display = (order && STATUS_DISPLAY[order.status]) || DEFAULT_DISPLAY;
   const Icon = display.icon;

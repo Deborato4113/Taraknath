@@ -11,7 +11,8 @@ export default function CompareBar() {
   const { items, remove, clear } = useCompare();
   const pathname = usePathname();
 
-  if (items.length === 0 || pathname === "/compare") return null;
+  // Hidden at checkout too: it would cover the Pay button.
+  if (items.length === 0 || pathname === "/compare" || pathname === "/checkout") return null;
 
   // A product page shows its own sticky "Add to cart" bar on phones; sit
   // just above it rather than underneath.

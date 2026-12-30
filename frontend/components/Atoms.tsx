@@ -15,7 +15,7 @@ export function Eyebrow({ children, className = "" }: { children: ReactNode; cla
   );
 }
 
-export function useReveal(): [RefObject<HTMLDivElement>, boolean] {
+export function useReveal(): [RefObject<HTMLDivElement | null>, boolean] {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {

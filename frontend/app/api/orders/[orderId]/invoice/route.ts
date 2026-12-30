@@ -2,7 +2,7 @@ import { backendFetch } from "../../../../../lib/backendFetch";
 import { NextResponse } from "next/server";
 import { getSessionUserId } from "../../../../../lib/cartServer";
 
-type RouteContext = { params: { orderId: string } };
+type RouteContext = { params: Promise<{ orderId: string }> };
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +15,11 @@ const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL 
 // callOrdersApi() assumes a JSON response, so this one talks to the
 // backend directly and passes the PDF bytes through untouched.
 export async function GET(request: Request, { params }: RouteContext) {
+  const { orderId } = await params;
   const userId = await getSessionUserId();
   if (!userId) return NextResponse.json({ error: "Not logged in" }, { status: 401 });
 
-  const url = new URL(`${API_URL}/api/orders/${encodeURIComponent(params.orderId)}/invoice`);
+  const url = new URL(`${API_URL}/api/orders/${encodeURIComponent(orderId)}/invoice`);
   url.searchParams.set("userId", userId);
 
   const res = await backendFetch(url.toString(), {

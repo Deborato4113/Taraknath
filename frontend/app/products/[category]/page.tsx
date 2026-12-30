@@ -19,7 +19,7 @@ const CATEGORY_NAMES: Record<CategorySlug, string> = {
 };
 
 interface PageProps {
-  params: { category: string };
+  params: Promise<{ category: string }>;
 }
 
 // Checks that the category in the web address is one we have.
@@ -36,12 +36,13 @@ export async function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  if (!isCategory(params.category)) return {};
-  const name = CATEGORY_NAMES[params.category];
+  const { category } = await params;
+  if (!isCategory(category)) return {};
+  const name = CATEGORY_NAMES[category];
 
   const title = name;
   const description = `Browse all ${name} manufactured by Taraknath Engineering Works, ISO 9001:2015 certified.`;
-  const url = `/products/${params.category}`;
+  const url = `/products/${category}`;
 
   return {
     title,
@@ -53,7 +54,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function CategoryPage({ params }: PageProps) {
-  const { category } = params;
+  const { category } = await params;
   if (!isCategory(category)) notFound();
 
   if (category === "bearing") {
