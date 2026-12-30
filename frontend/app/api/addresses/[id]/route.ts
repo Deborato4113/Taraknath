@@ -1,3 +1,4 @@
+import { backendFetch } from "../../../../lib/backendFetch";
 import { NextResponse } from "next/server";
 import { getSessionUserId } from "../../../../lib/cartServer";
 
@@ -17,7 +18,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
 
   const body = await request.json();
 
-  const res = await fetch(`${API_URL}/api/addresses/${params.id}`, {
+  const res = await backendFetch(`${API_URL}/api/addresses/${params.id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "x-internal-secret": INTERNAL_SECRET },
     body: JSON.stringify({ ...body, userId }),
@@ -34,7 +35,7 @@ export async function DELETE(request: Request, { params }: RouteContext) {
   const url = new URL(`${API_URL}/api/addresses/${params.id}`);
   url.searchParams.set("userId", userId);
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     method: "DELETE",
     headers: { "x-internal-secret": INTERNAL_SECRET },
     cache: "no-store",

@@ -1,5 +1,6 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "./authOptions";
+import { backendFetch } from "./backendFetch";
 import type { ApiResult } from "./cartServer";
 
 // Server-side calls prefer INTERNAL_API_URL (e.g. http://backend:4000 inside
@@ -27,7 +28,7 @@ export async function callAdminApi<T = unknown>(
   path: string,
   { method = "GET", body }: { method?: string; body?: unknown } = {}
 ): Promise<ApiResult<T>> {
-  const res = await fetch(`${API_URL}/api/admin${path}`, {
+  const res = await backendFetch(`${API_URL}/api/admin${path}`, {
     method,
     headers: {
       "Content-Type": "application/json",

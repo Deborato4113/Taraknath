@@ -1,3 +1,4 @@
+import { backendFetch } from "../../../../../lib/backendFetch";
 import { NextResponse } from "next/server";
 import { getSessionUserId } from "../../../../../lib/cartServer";
 
@@ -20,7 +21,7 @@ export async function GET(request: Request, { params }: RouteContext) {
   const url = new URL(`${API_URL}/api/orders/${encodeURIComponent(params.orderId)}/invoice`);
   url.searchParams.set("userId", userId);
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     headers: { "x-internal-secret": process.env.INTERNAL_API_SECRET || "" },
     cache: "no-store",
   });

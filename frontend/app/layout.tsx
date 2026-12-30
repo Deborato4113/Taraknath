@@ -3,6 +3,7 @@ import { preload } from "react-dom";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
+import BackendWaker from "../components/BackendWaker";
 import AuthProvider from "../components/AuthProvider";
 import { CartProvider } from "../components/CartContext";
 import { ToastProvider } from "../components/ToastContext";
@@ -66,6 +67,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <Suspense fallback={null}>
           <NavigationProgress />
         </Suspense>
+        <BackendWaker />
         <AuthProvider>
           <ToastProvider>
             <CartProvider>

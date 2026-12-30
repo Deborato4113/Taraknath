@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { signInAwake } from "../lib/signInAwake";
 
 // Firebase is loaded only once this button is actually on screen. With a
 // normal import, Next.js prefetching the /login link was enough to start
@@ -46,7 +46,7 @@ export default function GoogleSignInButton({
       const result = await signInWithPopup(firebaseAuth, googleProvider);
       const idToken = await result.user.getIdToken();
 
-      const res = await signIn("firebase", { idToken, redirect: false });
+      const res = await signInAwake("firebase", { idToken });
 
       if (res?.error) {
         onError?.("Couldn't sign you in with Google. Please try again.");

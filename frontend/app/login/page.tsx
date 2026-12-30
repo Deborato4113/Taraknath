@@ -2,7 +2,7 @@
 
 import { Suspense, useState } from "react";
 import type { FormEvent } from "react";
-import { signIn } from "next-auth/react";
+import { signInAwake } from "../../lib/signInAwake";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -35,11 +35,7 @@ function LoginPageInner() {
     setError("");
     setLoading(true);
 
-    const res = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
+    const res = await signInAwake("credentials", { email, password });
 
     setLoading(false);
 
@@ -47,7 +43,9 @@ function LoginPageInner() {
       setError(
         res.error === "TOO_MANY_ATTEMPTS"
           ? "Too many failed attempts. Please wait a few minutes, or use “Forgot password?”."
-          : "Invalid email or password."
+          : res.error === "BACKEND_WAKING"
+            ? "Our server is still starting up. Please try again in a minute."
+            : "Invalid email or password."
       );
       return;
     }

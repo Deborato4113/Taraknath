@@ -2,7 +2,7 @@
 
 import { Suspense, useState } from "react";
 import type { FormEvent } from "react";
-import { signIn } from "next-auth/react";
+import { signInAwake } from "../../lib/signInAwake";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -53,7 +53,7 @@ function SignupPageInner() {
 
     // Registered successfully — log them straight in rather than making
     // them re-type credentials on a separate login page.
-    const signInRes = await signIn("credentials", { email, password, redirect: false });
+    const signInRes = await signInAwake("credentials", { email, password });
     setLoading(false);
 
     if (signInRes?.error) {

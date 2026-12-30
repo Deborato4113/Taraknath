@@ -1,3 +1,4 @@
+import { backendFetch } from "../../../../../lib/backendFetch";
 import { NextResponse } from "next/server";
 import { requireAdminSession } from "../../../../../lib/adminServer";
 
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
     if (value) url.searchParams.set(key, value);
   }
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     headers: { "x-internal-secret": process.env.INTERNAL_API_SECRET || "" },
     cache: "no-store",
   });

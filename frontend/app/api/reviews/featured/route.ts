@@ -1,3 +1,4 @@
+import { backendFetch } from "../../../../lib/backendFetch";
 import { NextResponse } from "next/server";
 
 // Server-side calls prefer INTERNAL_API_URL (e.g. http://backend:4000 inside
@@ -10,7 +11,7 @@ const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL 
 // quietly becomes an empty list so the home page just hides the section.
 export async function GET() {
   try {
-    const res = await fetch(`${API_URL}/api/reviews/featured`, {
+    const res = await backendFetch(`${API_URL}/api/reviews/featured`, {
       headers: { "x-internal-secret": process.env.INTERNAL_API_SECRET || "" },
       next: { revalidate: 300 },
     });

@@ -1,5 +1,6 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "./authOptions";
+import { backendFetch } from "./backendFetch";
 import type { ApiProduct } from "./types";
 
 // Server-side calls prefer INTERNAL_API_URL (e.g. http://backend:4000 inside
@@ -40,7 +41,7 @@ export async function callCartApi<T = unknown>(
 
   if (isGetOrDelete && userId) url.searchParams.set("userId", userId);
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -63,7 +64,7 @@ export async function callOrdersApi<T = unknown>(
   const url = new URL(`${API_URL}/api/orders${path}`);
   if (method === "GET" && userId) url.searchParams.set("userId", userId);
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -88,7 +89,7 @@ export async function callWishlistApi<T = unknown>(
 
   if (isGetOrDelete && userId) url.searchParams.set("userId", userId);
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -110,7 +111,7 @@ export async function callQuotesApi<T = unknown>(
   const url = new URL(`${API_URL}/api/quotes${path}`);
   if (method === "GET" && userId) url.searchParams.set("userId", userId);
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -130,7 +131,7 @@ export async function callCouponsApi<T = unknown>(
   path: string,
   { method = "POST", body }: Omit<CallOptions, "userId"> = {}
 ): Promise<ApiResult<T>> {
-  const res = await fetch(`${API_URL}/api/coupons${path}`, {
+  const res = await backendFetch(`${API_URL}/api/coupons${path}`, {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -155,7 +156,7 @@ export async function callReviewsApi<T = unknown>(
   if (query) Object.entries(query).forEach(([k, v]) => url.searchParams.set(k, v));
   if (method === "DELETE" && userId) url.searchParams.set("userId", userId);
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -188,7 +189,7 @@ export async function fetchRelatedProducts({
   if (exclude.length) url.searchParams.set("exclude", exclude.join(","));
   url.searchParams.set("limit", String(limit));
 
-  const res = await fetch(url.toString(), { cache: "no-store" });
+  const res = await backendFetch(url.toString(), { cache: "no-store" });
   if (!res.ok) return [];
   return res.json();
 }

@@ -8,8 +8,11 @@ export const dynamic = "force-dynamic";
 const inr = (n?: number) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
 
 export default async function AdminDashboardPage() {
-  // Partial: if the backend is unavailable, the numbers are simply missing.
-  const { data: stats } = await callAdminApi<Partial<AdminStats>>("/stats");
+  const { ok, status, data } = await callAdminApi<Partial<AdminStats>>("/stats");
+  // Backend asleep: app/error.tsx waits for it, then loads this page again.
+  if (status === 503) throw new Error("Backend is starting up");
+  // On any other error the numbers are simply missing.
+  const stats = ok ? data : undefined;
 
   const cards = [
     { label: "Products", value: stats?.productCount ?? "—", href: "/admin/products" },

@@ -1,3 +1,4 @@
+import { backendFetch } from "./backendFetch";
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 
@@ -27,7 +28,7 @@ export const authOptions: NextAuthOptions = {
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
 
-        const res = await fetch(`${API_URL}/api/auth/login`, {
+        const res = await backendFetch(`${API_URL}/api/auth/login`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -39,6 +40,8 @@ export const authOptions: NextAuthOptions = {
         // Backend rate limit hit (10 failed attempts / 15 min for this
         // email). Throwing makes Auth.js hand this message back to the
         // login page as res.error, instead of the generic bad-password text.
+        // A sleeping backend is reported as 503, not as failed attempts.
+        if (res.status === 503) throw new Error("BACKEND_WAKING");
         if (res.status === 429) throw new Error("TOO_MANY_ATTEMPTS");
 
         if (!res.ok) return null; // wrong password / no such user
@@ -62,11 +65,13 @@ export const authOptions: NextAuthOptions = {
       async authorize(credentials) {
         if (!credentials?.idToken) return null;
 
-        const res = await fetch(`${API_URL}/api/auth/firebase-login`, {
+        const res = await backendFetch(`${API_URL}/api/auth/firebase-login`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ idToken: credentials.idToken }),
         });
+
+        if (res.status === 503) throw new Error("BACKEND_WAKING");
 
         if (!res.ok) return null;
 

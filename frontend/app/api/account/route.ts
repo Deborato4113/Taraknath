@@ -1,3 +1,4 @@
+import { backendFetch } from "../../../lib/backendFetch";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "../../../lib/authOptions";
@@ -17,7 +18,7 @@ export async function GET() {
   const url = new URL(`${API_URL}/api/auth/me`);
   url.searchParams.set("userId", session.user.id);
 
-  const res = await fetch(url.toString(), {
+  const res = await backendFetch(url.toString(), {
     headers: { "x-internal-secret": INTERNAL_SECRET },
     cache: "no-store",
   });
@@ -31,7 +32,7 @@ export async function PUT(request: Request) {
 
   const body = await request.json();
 
-  const res = await fetch(`${API_URL}/api/auth/me`, {
+  const res = await backendFetch(`${API_URL}/api/auth/me`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "x-internal-secret": INTERNAL_SECRET },
     body: JSON.stringify({ ...body, userId: session.user.id }),

@@ -6,7 +6,9 @@ import ProductForm from "../../../../components/admin/ProductForm";
 export const dynamic = "force-dynamic";
 
 export default async function EditProductPage({ params }: { params: { id: string } }) {
-  const { ok, data } = await callAdminApi<ApiProduct>(`/products/${params.id}`);
+  const { ok, status, data } = await callAdminApi<ApiProduct>(`/products/${params.id}`);
+  // Backend asleep: app/error.tsx waits for it, then loads this page again.
+  if (status === 503) throw new Error("Backend is starting up");
   if (!ok) notFound();
 
   return (
