@@ -267,6 +267,21 @@ export interface AppliedCoupon {
   message: string;
 }
 
+// One row in the offer list at checkout (GET /api/coupons/available),
+// worked out for the current cart total.
+export interface CouponOffer {
+  code: string;
+  type: CouponType;
+  value: number;
+  minOrderValue: number | null;
+  maxDiscount: number | null;
+  expiresAt: IsoDate | null;
+  eligible: boolean; // false = the cart hasn't reached minOrderValue yet
+  discount: number; // what it takes off this cart; 0 while locked
+  amountNeeded: number; // how much more to spend to unlock it; 0 when eligible
+  message: string;
+}
+
 // ── Reviews ──────────────────────────────────────────────────────────────
 
 export interface Review {

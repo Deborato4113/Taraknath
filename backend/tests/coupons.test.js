@@ -15,6 +15,7 @@ jest.mock("../src/lib/prisma", () => {
       __state: { coupons },
       coupon: {
         findUnique: jest.fn(async ({ where }) => coupons.find((c) => c.code === where.code) || null),
+        findMany: jest.fn(async ({ where }) => coupons.filter((c) => c.isActive === where.isActive)),
       },
     },
   };
@@ -200,5 +201,69 @@ describe("POST /api/coupons/validate", () => {
     await post({ code: "SAVE10", subtotal: 2000 });
     await post({ code: "SAVE10", subtotal: 2000 });
     expect(c.timesUsed).toBe(0);
+  });
+});
+
+describe("GET /api/coupons/available", () => {
+  const get = (subtotal, secret = "test-secret") =>
+    request(app).get(`/api/coupons/available${subtotal === undefined ? "" : `?subtotal=${subtotal}`}`).set("x-internal-secret", secret);
+
+  test("needs the internal secret and a sensible subtotal", async () => {
+    expect((await get(1000, "wrong")).status).toBe(401);
+    expect((await get()).status).toBe(400);
+    expect((await get("abc")).status).toBe(400);
+    expect((await get(-5)).status).toBe(400);
+  });
+
+  test("usable coupons come first by saving, then locked ones by how close they are", async () => {
+    addCoupon({ code: "SMALL", type: "FLAT", value: 50 });
+    addCoupon({ code: "FAR", minOrderValue: 9000 });
+    addCoupon({ code: "BIG", value: 30, maxDiscount: 200 });
+    addCoupon({ code: "NEAR", minOrderValue: "1500.50" });
+    const { body } = await get(1000);
+    expect(body.map((o) => [o.code, o.eligible, o.discount, o.amountNeeded])).toEqual([
+      ["BIG", true, 200, 0],
+      ["SMALL", true, 50, 0],
+      ["NEAR", false, 0, 500.5],
+      ["FAR", false, 0, 8000],
+    ]);
+  });
+
+  test("a coupon unlocks at exactly its minimum order", async () => {
+    addCoupon({ minOrderValue: 1999 });
+    expect((await get(1998.99)).body[0]).toMatchObject({ eligible: false, amountNeeded: 0.01 });
+    expect((await get(1999)).body[0]).toMatchObject({ eligible: true, amountNeeded: 0 });
+  });
+
+  test("leaves out switched-off, expired and used-up coupons", async () => {
+    addCoupon({ code: "OFF", isActive: false });
+    addCoupon({ code: "OLD", expiresAt: past() });
+    addCoupon({ code: "GONE", usageLimit: 3, timesUsed: 3 });
+    addCoupon({ code: "OK", usageLimit: 3, timesUsed: 2, expiresAt: future() });
+    expect((await get(1000)).body.map((o) => o.code)).toEqual(["OK"]);
+  });
+
+  test("follows what the admin adds and deletes", async () => {
+    expect((await get(1000)).body).toEqual([]);
+    addCoupon({ code: "NEW30" });
+    expect((await get(1000)).body.map((o) => o.code)).toEqual(["NEW30"]);
+    db.__state.coupons.length = 0;
+    expect((await get(1000)).body).toEqual([]);
+  });
+
+  test("shows the same discount that applying the code gives", async () => {
+    addCoupon({ value: 12.5, maxDiscount: 400 });
+    for (const subtotal of [333.33, 1000, 50000]) {
+      const [offer] = (await get(subtotal)).body;
+      const applied = await evaluateCoupon("SAVE10", subtotal);
+      expect(offer).toMatchObject({ discount: applied.discount, message: applied.message });
+    }
+  });
+
+  test("doesn't reveal usage counts", async () => {
+    addCoupon({ usageLimit: 100, timesUsed: 7 });
+    const [offer] = (await get(1000)).body;
+    expect(offer).not.toHaveProperty("timesUsed");
+    expect(offer).not.toHaveProperty("usageLimit");
   });
 });

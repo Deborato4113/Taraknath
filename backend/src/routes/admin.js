@@ -570,6 +570,14 @@ router.put("/quote-requests/:id/status", async (req, res) => {
 // COUPONS
 // ─────────────────────────────────────────────
 
+// The admin form sends a plain date ("2026-12-31"). Read on its own, that
+// means midnight UTC, which is 5:30 am in India, so the coupon would stop
+// working on the morning of its last day. Make it last until that day ends.
+function parseExpiry(value) {
+  if (!value) return null;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T23:59:59.999+05:30`) : new Date(value);
+}
+
 // GET /api/admin/coupons
 router.get("/coupons", async (req, res) => {
   try {
@@ -602,7 +610,7 @@ router.post("/coupons", async (req, res) => {
         minOrderValue: minOrderValue === "" || minOrderValue == null ? null : Number(minOrderValue),
         maxDiscount: maxDiscount === "" || maxDiscount == null ? null : Number(maxDiscount),
         usageLimit: usageLimit === "" || usageLimit == null ? null : Number(usageLimit),
-        expiresAt: expiresAt ? new Date(expiresAt) : null,
+        expiresAt: parseExpiry(expiresAt),
         isActive: isActive !== false,
       },
     });
@@ -628,7 +636,7 @@ router.put("/coupons/:id", async (req, res) => {
     if (minOrderValue !== undefined) data.minOrderValue = minOrderValue === "" || minOrderValue == null ? null : Number(minOrderValue);
     if (maxDiscount !== undefined) data.maxDiscount = maxDiscount === "" || maxDiscount == null ? null : Number(maxDiscount);
     if (usageLimit !== undefined) data.usageLimit = usageLimit === "" || usageLimit == null ? null : Number(usageLimit);
-    if (expiresAt !== undefined) data.expiresAt = expiresAt ? new Date(expiresAt) : null;
+    if (expiresAt !== undefined) data.expiresAt = parseExpiry(expiresAt);
     if (isActive !== undefined) data.isActive = !!isActive;
 
     const coupon = await prisma.coupon.update({ where: { id: req.params.id }, data });

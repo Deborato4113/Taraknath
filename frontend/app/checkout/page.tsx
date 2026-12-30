@@ -9,9 +9,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft } from "lucide-react";
 import { useCart } from "../../components/CartContext";
+import CouponPicker from "../../components/CouponPicker";
+import type { ChosenCoupon } from "../../components/CouponPicker";
 import Header from "../../components/Header";
 import { isValidGstin, normalizeGstin } from "../../lib/gstin";
-import type { ApiError, ApiResponse, AppliedCoupon, CreatedOrder } from "../../lib/types";
+import type { ApiError, ApiResponse, CreatedOrder } from "../../lib/types";
 
 const EMPTY_ADDRESS = {
   line1: "",
@@ -36,10 +38,9 @@ export default function CheckoutPage() {
   const [billingName, setBillingName] = useState("");
   const [gstin, setGstin] = useState("");
 
-  const [couponInput, setCouponInput] = useState("");
-  const [coupon, setCoupon] = useState<Pick<AppliedCoupon, "code" | "discount" | "message"> | null>(null);
-  const [couponError, setCouponError] = useState("");
-  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [coupon, setCoupon] = useState<ChosenCoupon | null>(null);
+  // Changing this makes CouponPicker fetch the offers again.
+  const [couponRefresh, setCouponRefresh] = useState(0);
 
   const discount = coupon?.discount || 0;
   const total = Math.max(Number(cart.subtotal || 0) - discount, 0);
@@ -51,39 +52,6 @@ export default function CheckoutPage() {
 
   function updateField(field: keyof typeof EMPTY_ADDRESS, value: string) {
     setAddress((prev) => ({ ...prev, [field]: value }));
-  }
-
-  async function handleApplyCoupon(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!couponInput.trim()) return;
-    setCouponError("");
-    setApplyingCoupon(true);
-
-    try {
-      const res = await fetch("/api/coupons/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: couponInput.trim(), subtotal: Number(cart.subtotal) }),
-      });
-      const data: AppliedCoupon | { valid?: false; message?: string } = await res.json();
-
-      if (!res.ok || !data.valid) {
-        setCoupon(null);
-        setCouponError(data.message || "Invalid coupon code");
-      } else {
-        setCoupon({ code: data.code, discount: data.discount, message: data.message });
-      }
-    } catch (err) {
-      setCouponError("Could not validate coupon. Please try again.");
-    } finally {
-      setApplyingCoupon(false);
-    }
-  }
-
-  function handleRemoveCoupon() {
-    setCoupon(null);
-    setCouponInput("");
-    setCouponError("");
   }
 
   async function handlePlaceOrder(e: FormEvent<HTMLFormElement>) {
@@ -124,6 +92,8 @@ export default function CheckoutPage() {
       if (!createRes.ok) {
         setError(orderData.error || "Could not create your order. Please try again.");
         setPlacing(false);
+        // The usual reason is a coupon that ended a moment ago, so update the list.
+        setCouponRefresh((n) => n + 1);
         return;
       }
 
@@ -245,43 +215,12 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Coupon code */}
-              <div className="mb-8">
-                <p className="mono text-[11px] font-semibold tracking-[0.3em] text-red-600 uppercase mb-3">
-                  Discount Code
-                </p>
-                {coupon ? (
-                  <div className="flex items-center justify-between border border-green-200 bg-green-50 px-4 py-3">
-                    <p className="text-sm text-green-800">
-                      <span className="font-mono font-semibold">{coupon.code}</span> — {coupon.message}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleRemoveCoupon}
-                      className="text-xs font-semibold text-gray-500 hover:text-red-600 uppercase tracking-widest"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleApplyCoupon} className="flex gap-3">
-                    <input
-                      placeholder="Enter coupon code"
-                      value={couponInput}
-                      onChange={(e) => setCouponInput(e.target.value)}
-                      className="flex-1 border border-gray-300 px-4 py-3 text-sm uppercase focus:outline-none focus:border-blue-800"
-                    />
-                    <button
-                      type="submit"
-                      disabled={applyingCoupon || !couponInput.trim()}
-                      className="inline-flex items-center justify-center gap-2 border border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white disabled:opacity-50 transition-colors text-xs font-semibold tracking-widest uppercase px-6 py-3"
-                    >
-                      {applyingCoupon ? "Checking..." : "Apply"}
-                    </button>
-                  </form>
-                )}
-                {couponError && <p className="text-red-600 text-sm mt-2">{couponError}</p>}
-              </div>
+              <CouponPicker
+                subtotal={Number(cart.subtotal)}
+                coupon={coupon}
+                onChange={setCoupon}
+                refreshKey={couponRefresh}
+              />
 
               {/* Shipping address form */}
               <form onSubmit={handlePlaceOrder} className="flex flex-col gap-4">

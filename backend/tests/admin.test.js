@@ -46,6 +46,10 @@ jest.mock("../src/lib/prisma", () => {
           state.reviews.splice(i, 1);
         }),
       },
+      coupon: {
+        create: jest.fn(async ({ data }) => ({ id: "c1", ...data })),
+        update: jest.fn(async ({ data }) => ({ id: "c1", ...data })),
+      },
       newsletterSubscriber: { findMany: jest.fn(async () => state.subscribers) },
     },
   };
@@ -291,5 +295,26 @@ describe("GET /api/admin/newsletter", () => {
     const { body } = await get("/newsletter");
     expect(body.count).toBe(2);
     expect(body.subscribers.map((s) => s.email)).toEqual(["a@x.com", "b@x.com"]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+describe("coupon expiry", () => {
+  const send = (method, path, body) =>
+    request(app)[method](`/api/admin${path}`).set("x-internal-secret", SECRET).send(body);
+  const base = { code: "new30", type: "PERCENT", value: "30" };
+
+  test("a plain date lasts until the end of that day in India", async () => {
+    const res = await send("post", "/coupons", { ...base, expiresAt: "2026-12-31" });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ code: "NEW30", expiresAt: "2026-12-31T18:29:59.999Z" });
+    const edited = await send("put", "/coupons/c1", { expiresAt: "2027-01-05" });
+    expect(edited.body.expiresAt).toBe("2027-01-05T18:29:59.999Z");
+  });
+
+  test("no date means no expiry, and an exact time is kept", async () => {
+    expect((await send("post", "/coupons", { ...base, expiresAt: "" })).body.expiresAt).toBeNull();
+    const exact = await send("post", "/coupons", { ...base, expiresAt: "2026-12-31T10:00:00.000Z" });
+    expect(exact.body.expiresAt).toBe("2026-12-31T10:00:00.000Z");
   });
 });

@@ -14,28 +14,32 @@ function requireInternalSecret(req, res, next) {
 
 router.use(requireInternalSecret);
 
-// Shared logic so /validate (checkout preview) and orders.js (actually
-// placing the order) can never disagree about whether a coupon applies —
-// orders.js calls this same function directly rather than re-implementing it.
-async function evaluateCoupon(code, subtotal) {
-  if (!code) return { valid: false, message: "Enter a coupon code" };
+const rupees = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
+const roundMoney = (n) => Math.round(n * 100) / 100;
 
-  const coupon = await prisma.coupon.findUnique({
-    where: { code: code.trim().toUpperCase() },
-  });
-
-  if (!coupon) return { valid: false, message: "Invalid coupon code" };
-  if (!coupon.isActive) return { valid: false, message: "This coupon is no longer active" };
-  if (coupon.expiresAt && coupon.expiresAt < new Date()) {
-    return { valid: false, message: "This coupon has expired" };
-  }
+// Why nobody can use this coupon right now, or null if it's live.
+// (A cart that is simply too small is a separate case: see checkCoupon.)
+function whyNotLive(coupon, now = new Date()) {
+  if (!coupon.isActive) return "This coupon is no longer active";
+  if (coupon.expiresAt && coupon.expiresAt < now) return "This coupon has expired";
   if (coupon.usageLimit != null && coupon.timesUsed >= coupon.usageLimit) {
-    return { valid: false, message: "This coupon has reached its usage limit" };
+    return "This coupon has reached its usage limit";
   }
+  return null;
+}
+
+// The one place that decides whether a coupon applies to a cart and how much
+// it takes off. The offer list, the Apply button and order creation
+// (orders.js, through evaluateCoupon) all go through here, so they can never
+// disagree with each other.
+function checkCoupon(coupon, subtotal) {
+  const notLive = whyNotLive(coupon);
+  if (notLive) return { valid: false, message: notLive };
+
   if (coupon.minOrderValue != null && subtotal < Number(coupon.minOrderValue)) {
     return {
       valid: false,
-      message: `This coupon needs a minimum order of ₹${Number(coupon.minOrderValue).toLocaleString("en-IN")}`,
+      message: `This coupon needs a minimum order of ${rupees(coupon.minOrderValue)}`,
     };
   }
 
@@ -45,9 +49,8 @@ async function evaluateCoupon(code, subtotal) {
   if (coupon.type === "PERCENT" && coupon.maxDiscount != null) {
     discount = Math.min(discount, Number(coupon.maxDiscount));
   }
-  // Never let a coupon make the order free or negative.
-  discount = Math.min(discount, subtotal);
-  discount = Math.round(discount * 100) / 100;
+  // Never let a coupon take off more than the order is worth.
+  discount = roundMoney(Math.min(discount, subtotal));
 
   return {
     valid: true,
@@ -56,9 +59,73 @@ async function evaluateCoupon(code, subtotal) {
     message:
       coupon.type === "PERCENT"
         ? `${Number(coupon.value)}% off applied`
-        : `₹${Number(coupon.value).toLocaleString("en-IN")} off applied`,
+        : `${rupees(coupon.value)} off applied`,
   };
 }
+
+async function evaluateCoupon(code, subtotal) {
+  if (!code) return { valid: false, message: "Enter a coupon code" };
+
+  const coupon = await prisma.coupon.findUnique({
+    where: { code: code.trim().toUpperCase() },
+  });
+
+  if (!coupon) return { valid: false, message: "Invalid coupon code" };
+  return checkCoupon(coupon, subtotal);
+}
+
+// GET /api/coupons/available?subtotal=28000
+// Every coupon a customer could use, for the offer list at checkout. Read
+// fresh from the database each time, so whatever the admin adds, switches
+// off or deletes shows up on the next request.
+//
+// A coupon whose minimum order isn't reached yet is still returned, with
+// eligible: false and how much more is needed, so the page can show it
+// faded. Expired, switched-off and used-up coupons are left out.
+router.get("/available", async (req, res) => {
+  try {
+    const subtotal = Number(req.query.subtotal);
+    if (req.query.subtotal === undefined || !Number.isFinite(subtotal) || subtotal < 0) {
+      return res.status(400).json({ error: "subtotal is required" });
+    }
+
+    const coupons = await prisma.coupon.findMany({ where: { isActive: true } });
+
+    const offers = coupons
+      .filter((c) => !whyNotLive(c))
+      .map((c) => {
+        const result = checkCoupon(c, subtotal);
+        const min = c.minOrderValue != null ? Number(c.minOrderValue) : null;
+        // Only what a customer needs to see. Usage counts stay private.
+        return {
+          code: c.code,
+          type: c.type,
+          value: Number(c.value),
+          minOrderValue: min,
+          maxDiscount: c.maxDiscount != null ? Number(c.maxDiscount) : null,
+          expiresAt: c.expiresAt,
+          eligible: result.valid,
+          discount: result.valid ? result.discount : 0,
+          amountNeeded: result.valid ? 0 : roundMoney(min - subtotal),
+          message: result.message,
+        };
+      })
+      // Usable ones first, biggest saving at the top; then the locked ones,
+      // closest to being unlocked first.
+      .sort(
+        (a, b) =>
+          Number(b.eligible) - Number(a.eligible) ||
+          b.discount - a.discount ||
+          a.amountNeeded - b.amountNeeded ||
+          a.code.localeCompare(b.code)
+      );
+
+    res.json(offers);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch coupons" });
+  }
+});
 
 // POST /api/coupons/validate — { code, subtotal }
 // Used by the checkout page to preview a discount before the order is
